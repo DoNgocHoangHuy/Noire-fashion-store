@@ -288,7 +288,7 @@ export function ProductDetail() {
                 </button>
                 {openAcc === 'shipping' && (
                   <div className="accordion-body">
-                    Giao nhanh 2h nội thành TP.HCM &amp; Hà Nội trong hộp cứng kèm túi vải bảo quản. Hỗ trợ đổi size trong 30 ngày.
+                    Giao nhanh nội thành TP. Quảng Ngãi và chuyển phát nhanh toàn quốc trong hộp cứng kèm túi vải bảo quản. Hỗ trợ đổi size trong 30 ngày.
                   </div>
                 )}
               </div>

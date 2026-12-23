@@ -29,7 +29,7 @@ const POLICIES: Record<string, { title: string; subtitle: string; sections: { he
       },
       {
         heading: '2. Chỉnh sửa phom dáng miễn phí',
-        body: 'Mọi sản phẩm quần âu, áo sơ mi, áo khoác và bộ suit mua tại NOIRÉ đều được hỗ trợ lên gấu, bóp eo hoặc chỉnh tay áo miễn phí tại cửa hàng TP.HCM và Hà Nội.',
+        body: 'Mọi sản phẩm quần âu, áo sơ mi, áo khoác và bộ suit mua tại NOIRÉ đều được hỗ trợ lên gấu, bóp eo hoặc chỉnh tay áo miễn phí tại cửa hàng 128 Quang Trung, TP. Quảng Ngãi.',
       },
       {
         heading: '3. Thời gian xử lý',
@@ -51,7 +51,7 @@ const POLICIES: Record<string, { title: string; subtitle: string; sections: { he
       },
       {
         heading: '3. Liên hệ hỗ trợ',
-        body: 'Mọi thắc mắc về đơn hàng hoặc dịch vụ may đo vui lòng liên hệ hotline 1900 8686 (09:00 – 21:00) hoặc email concierge@noire-atelier.vn.',
+        body: 'Mọi thắc mắc về đơn hàng hoặc dịch vụ may đo vui lòng gọi 0255 382 8686 (08:30 – 21:00) hoặc email lienhe@noire-atelier.vn.',
       },
     ],
   },

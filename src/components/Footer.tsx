@@ -13,7 +13,7 @@ export function Footer() {
             <p style={{ maxWidth: 340, fontSize: 13.5, lineHeight: 1.75, margin: '0 0 18px' }}>
               Thương hiệu thời trang nam đương đại tôn vinh chất liệu tự nhiên và đường cắt chuẩn mực vượt thời gian.
             </p>
-            <div className="eyebrow" style={{ color: 'var(--champagne)' }}>Hotline: 1900 8686 · 09:00 – 21:00</div>
+            <div className="eyebrow" style={{ color: 'var(--champagne)' }}>Điện thoại: 0255 382 8686 · 08:30 – 21:00</div>
           </div>
 
           <div>
@@ -43,19 +43,19 @@ export function Footer() {
           </div>
 
           <div>
-            <h4 className="footer-head">Hệ thống cửa hàng</h4>
+            <h4 className="footer-head">Cửa hàng</h4>
             <div style={{ display: 'grid', gap: 14, fontSize: 13 }}>
               <div>
-                <strong style={{ color: '#fff', display: 'block', marginBottom: 2 }}>TP. Hồ Chí Minh</strong>
-                88 Đồng Khởi, Phường Bến Nghé, Quận 1
+                <strong style={{ color: '#fff', display: 'block', marginBottom: 2 }}>TP. Quảng Ngãi</strong>
+                128 Quang Trung, P. Lê Hồng Phong, TP. Quảng Ngãi
               </div>
               <div>
-                <strong style={{ color: '#fff', display: 'block', marginBottom: 2 }}>Hà Nội</strong>
-                24 Tràng Tiền, Quận Hoàn Kiếm
+                <strong style={{ color: '#fff', display: 'block', marginBottom: 2 }}>Giờ mở cửa</strong>
+                08:30 – 21:00 (Tất cả các ngày)
               </div>
               <div>
                 <strong style={{ color: '#fff', display: 'block', marginBottom: 2 }}>Email</strong>
-                concierge@noire-atelier.vn
+                lienhe@noire-atelier.vn
               </div>
             </div>
           </div>

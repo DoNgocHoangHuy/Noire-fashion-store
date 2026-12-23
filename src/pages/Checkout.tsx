@@ -9,7 +9,7 @@ import type { Order } from '../types'
 const PENDING_QR_KEY = 'noire.pending_qr_order'
 
 const VN_PROVINCES = [
-  'TP. Hồ Chí Minh', 'Hà Nội', 'Đà Nẵng', 'Hải Phòng', 'Cần Thơ',
+  'Quảng Ngãi', 'TP. Hồ Chí Minh', 'Hà Nội', 'Đà Nẵng', 'Hải Phòng', 'Cần Thơ',
   'Bình Dương', 'Đồng Nai', 'Khánh Hòa', 'Thừa Thiên Huế', 'Quảng Ninh',
   'Bà Rịa – Vũng Tàu', 'Nghệ An', 'Thanh Hóa', 'Lâm Đồng', 'Bắc Ninh',
   'Hưng Yên', 'Vĩnh Phúc', 'Hải Dương', 'Thái Nguyên', 'Long An',

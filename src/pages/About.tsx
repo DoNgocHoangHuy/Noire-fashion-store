@@ -122,7 +122,7 @@ export function About() {
             transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
           >
             <span className="eyebrow" style={{ color: 'var(--champagne)' }}>
-              Maison NOIRÉ · Thành lập 2019 · Sài Gòn &amp; Hà Nội
+              Maison NOIRÉ · TP. Quảng Ngãi
             </span>
             <h1 className="atelier-hero-title">
               Không chạy theo mùa mốt.
@@ -333,72 +333,44 @@ export function About() {
         </div>
       </section>
 
-      {/* 5. Flagship Boutiques & Private Fitting CTA */}
+      {/* 5. Single Storefront in Quảng Ngãi */}
       <section className="section section-white">
         <div className="container">
           <div className="section-head">
             <div>
               <span className="eyebrow">Không gian trải nghiệm</span>
-              <h2 className="section-title">Hai cửa hàng Flagship tại Việt Nam</h2>
+              <h2 className="section-title">Cửa hàng NOIRÉ tại TP. Quảng Ngãi</h2>
             </div>
             <Link to="/contact" className="section-link">
-              Đặt lịch hẹn riêng với Stylist <ArrowRight size={14} />
+              Đặt lịch ghé cửa hàng <ArrowRight size={14} />
             </Link>
           </div>
 
-          <div className="boutique-grid">
-            <article className="boutique-card">
-              <div className="boutique-card-media">
-                <img src="/images/hero-smoking.jpg" alt="NOIRÉ Flagship Đồng Khởi TP.HCM" loading="lazy" />
-              </div>
-              <div className="boutique-card-body">
-                <div>
-                  <span className="eyebrow">TP. Hồ Chí Minh</span>
-                  <h3 className="serif" style={{ fontSize: 24, margin: '6px 0 10px' }}>NOIRÉ Đồng Khởi</h3>
-                  <div style={{ display: 'grid', gap: 7, fontSize: 13.5, color: 'var(--stone)' }}>
-                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <MapPin size={15} color="#785f36" /> 88 Đồng Khởi, P. Bến Nghé, Quận 1
-                    </span>
-                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <Clock size={15} color="#785f36" /> 09:30 – 21:30 hàng ngày
-                    </span>
-                  </div>
+          <article className="boutique-card" style={{ maxWidth: 880 }}>
+            <div className="boutique-card-media">
+              <img src="/images/hero-smoking.jpg" alt="NOIRÉ Chi nhánh TP. Quảng Ngãi" loading="lazy" />
+            </div>
+            <div className="boutique-card-body">
+              <div>
+                <span className="eyebrow">Quảng Ngãi · Chi nhánh duy nhất</span>
+                <h3 className="serif" style={{ fontSize: 26, margin: '6px 0 12px' }}>NOIRÉ 128 Quang Trung</h3>
+                <div style={{ display: 'grid', gap: 8, fontSize: 14, color: 'var(--stone)' }}>
+                  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <MapPin size={15} color="#785f36" /> 128 Quang Trung, P. Lê Hồng Phong, TP. Quảng Ngãi
+                  </span>
+                  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <Clock size={15} color="#785f36" /> 08:30 – 21:00 tất cả các ngày trong tuần
+                  </span>
                 </div>
-                <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.65 }}>
-                  Tích hợp phòng thử đồ riêng tư, quầy chọn vải Biella trực tiếp và xưởng chỉnh phom lấy ngay trong ngày.
-                </p>
-                <Link to="/contact" className="btn-lux outline sm" style={{ alignSelf: 'flex-start' }}>
-                  Đặt lịch tại Quận 1 <ArrowRight size={14} />
-                </Link>
               </div>
-            </article>
-
-            <article className="boutique-card">
-              <div className="boutique-card-media">
-                <img src="/images/cand-coat-black.jpg" alt="NOIRÉ Flagship Tràng Tiền Hà Nội" loading="lazy" />
-              </div>
-              <div className="boutique-card-body">
-                <div>
-                  <span className="eyebrow">Hà Nội</span>
-                  <h3 className="serif" style={{ fontSize: 24, margin: '6px 0 10px' }}>NOIRÉ Tràng Tiền</h3>
-                  <div style={{ display: 'grid', gap: 7, fontSize: 13.5, color: 'var(--stone)' }}>
-                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <MapPin size={15} color="#785f36" /> 24 Tràng Tiền, Quận Hoàn Kiếm
-                    </span>
-                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <Clock size={15} color="#785f36" /> 09:30 – 21:30 hàng ngày
-                    </span>
-                  </div>
-                </div>
-                <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.65 }}>
-                  Không gian kiến trúc Đông Dương đương đại trưng bày trọn bộ sưu tập Thu – Đông, măng tô Cashmere và suit 3 mảnh.
-                </p>
-                <Link to="/contact" className="btn-lux outline sm" style={{ alignSelf: 'flex-start' }}>
-                  Đặt lịch tại Hoàn Kiếm <ArrowRight size={14} />
-                </Link>
-              </div>
-            </article>
-          </div>
+              <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.7 }}>
+                Không gian thử đồ thoải mái với trọn bộ 64 thiết kế quần áo nam, khu chọn vải trực tiếp và hỗ trợ chỉnh phom miễn phí trong 30 ngày.
+              </p>
+              <Link to="/contact" className="btn-lux outline sm" style={{ alignSelf: 'flex-start' }}>
+                Xem chỉ đường &amp; Đặt lịch <ArrowRight size={14} />
+              </Link>
+            </div>
+          </article>
         </div>
       </section>
     </>
