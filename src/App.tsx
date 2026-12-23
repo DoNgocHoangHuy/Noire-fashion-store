@@ -69,9 +69,9 @@ export default function App() {
 
   return (
     <>
-      <Header />
-      <CartDrawer />
-      <SearchOverlay />
+      {!isAdmin && <Header />}
+      {!isAdmin && <CartDrawer />}
+      {!isAdmin && <SearchOverlay />}
 
       <AnimatePresence mode="wait">
         <motion.main

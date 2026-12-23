@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  AlertTriangle, ArrowUpRight, Boxes, Check, DollarSign, Eye, FolderTree, LayoutDashboard, MessageSquare, Package,
+  AlertTriangle, ArrowUpRight, Boxes, Check, DollarSign, Eye, FolderTree, LayoutDashboard, LogOut, MessageSquare, Package,
   Plus, RefreshCw, Search, ShoppingBag, ShoppingCart, Tag, Trash2, Upload, UserCog, Users, X,
 } from 'lucide-react'
 import {
@@ -44,7 +44,7 @@ function normalizeSearch(s: string): string {
 }
 
 export function Admin() {
-  const { currentUser, products, categories, reloadCatalog, notify } = useStore()
+  const { currentUser, products, categories, reloadCatalog, logout, notify } = useStore()
   const [tab, setTab] = useState<AdminTab>('dashboard')
   const [stats, setStats] = useState<AdminDashboardStats | null>(null)
   const [orders, setOrders] = useState<Order[]>([])
@@ -316,80 +316,87 @@ export function Admin() {
   return (
     <div className="adm-workspace">
       <div className="adm-shell">
-        {/* Floating Frosted Glass Sidebar */}
+        {/* Full-Height Docked Frosted Glass Sidebar */}
         <aside className="adm-sidebar" aria-label="Menu quản trị">
           <div className="adm-brand-block">
+            <Link to="/" style={{ display: 'inline-flex', alignItems: 'baseline', gap: 10 }}>
+              <span className="serif" style={{ fontSize: 22, fontWeight: 600, letterSpacing: '0.2em', color: '#fff' }}>NOIRÉ</span>
+              <span style={{ fontSize: 11, letterSpacing: '0.16em', color: '#d8be92', textTransform: 'uppercase' }}>Admin</span>
+            </Link>
             <span className="adm-live-pill">
               <span className="adm-live-dot" />
-              NOIRÉ Studio · {currentUser?.role}
+              Quảng Ngãi · {currentUser?.role}
             </span>
-            <div className="serif" style={{ fontSize: 22, fontWeight: 600, color: '#fff' }}>
-              Bảng điều khiển
-            </div>
-            <div className="adm-muted" style={{ fontSize: 12.5 }}>
-              Chi nhánh TP. Quảng Ngãi
-            </div>
           </div>
 
-          {ADMIN_TABS.map((t) => {
-            const IconComp = t.icon
-            const isActive = tab === t.id
-            return (
-              <button
-                key={t.id}
-                type="button"
-                className={`adm-nav-btn${isActive ? ' active' : ''}`}
-                onClick={() => setTab(t.id)}
-              >
-                {isActive && (
-                  <motion.span
-                    layoutId="adm-active-pill"
-                    className="adm-nav-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                  />
-                )}
-                <IconComp size={16} />
-                <span>{t.label}</span>
-                {t.id === 'messages' && unreadInquiries > 0 && (
-                  <span
-                    className="count-dot"
-                    style={{
-                      marginLeft: 'auto',
-                      background: isActive ? '#111111' : '#c5a773',
-                      color: isActive ? '#f4f1ea' : '#111111',
-                    }}
-                  >
-                    {unreadInquiries}
-                  </span>
-                )}
-              </button>
-            )
-          })}
+          <div className="adm-nav-list">
+            {ADMIN_TABS.map((t) => {
+              const IconComp = t.icon
+              const isActive = tab === t.id
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`adm-nav-btn${isActive ? ' active' : ''}`}
+                  onClick={() => setTab(t.id)}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="adm-active-pill"
+                      className="adm-nav-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    />
+                  )}
+                  <IconComp size={16} />
+                  <span>{t.label}</span>
+                  {t.id === 'messages' && unreadInquiries > 0 && (
+                    <span
+                      className="count-dot"
+                      style={{
+                        marginLeft: 'auto',
+                        background: isActive ? '#111111' : '#c5a773',
+                        color: isActive ? '#f4f1ea' : '#111111',
+                      }}
+                    >
+                      {unreadInquiries}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
 
           <div className="adm-sidebar-foot">
             <div style={{ fontSize: 12.5 }}>
               <strong style={{ display: 'block', color: '#fff' }}>{currentUser?.fullName}</strong>
-              <span className="adm-muted">{currentUser?.email}</span>
+              <span className="adm-muted" style={{ fontSize: 12 }}>{currentUser?.email}</span>
             </div>
-            <Link to="/shop" className="adm-btn sm" style={{ justifyContent: 'space-between' }}>
-              <span>Xem cửa hàng</span>
-              <ArrowUpRight size={14} />
-            </Link>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
+              <Link to="/" className="adm-btn sm" style={{ justifyContent: 'space-between' }}>
+                <span>Về cửa hàng</span>
+                <ArrowUpRight size={14} />
+              </Link>
+              <button type="button" className="adm-btn sm danger" onClick={logout} title="Đăng xuất" aria-label="Đăng xuất">
+                <LogOut size={14} />
+              </button>
+            </div>
           </div>
         </aside>
 
         {/* Main Frosted Glass Canvas */}
         <section className="adm-main">
-          {/* Top Glass Command Bar */}
+          {/* Single-Row Glass Top Command Bar */}
           <div className="adm-topbar">
-            <div>
-              <h1 className="serif" style={{ fontSize: 26, margin: 0, fontWeight: 600, color: '#fff' }}>
+            <div style={{ minWidth: 0 }}>
+              <h1 className="serif" style={{ fontSize: 24, margin: 0, fontWeight: 600, color: '#fff', lineHeight: 1.2 }}>
                 {activeTabMeta.label}
               </h1>
-              <div className="adm-muted" style={{ fontSize: 13 }}>{activeTabMeta.subtitle}</div>
+              <div className="adm-muted" style={{ fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {activeTabMeta.subtitle}
+              </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div className="adm-topbar-actions">
               <div className="adm-search-wrap">
                 <Search
                   size={15}
@@ -398,7 +405,7 @@ export function Admin() {
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Tìm sản phẩm, mã đơn, khách hàng..."
+                  placeholder="Tìm sản phẩm, mã đơn, khách..."
                   aria-label="Tìm nhanh trong quản trị"
                 />
               </div>
@@ -406,6 +413,7 @@ export function Admin() {
               <button
                 type="button"
                 className="adm-btn"
+                style={{ width: 40, padding: 0 }}
                 onClick={() => void Promise.all([reloadCatalog(), loadAdminData()])}
                 title="Làm mới dữ liệu"
                 aria-label="Làm mới dữ liệu"
