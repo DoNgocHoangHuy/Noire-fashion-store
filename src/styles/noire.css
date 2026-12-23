@@ -1556,6 +1556,278 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .auth-track-link:hover { color: var(--champagne-dark); }
 
+/* ---------- About / Atelier Flagship Storytelling Page ---------- */
+.atelier-hero {
+  position: relative;
+  min-height: 88vh;
+  background: #0d0d0c;
+  color: var(--white);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.atelier-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  opacity: 0.72;
+}
+.atelier-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(12, 12, 11, 0.84) 0%, rgba(12, 12, 11, 0.45) 55%, rgba(12, 12, 11, 0.25) 100%),
+    linear-gradient(180deg, rgba(12, 12, 11, 0.5) 0%, rgba(12, 12, 11, 0.08) 38%, rgba(12, 12, 11, 0.94) 100%);
+}
+.atelier-hero-inner {
+  position: relative;
+  z-index: 2;
+  padding-block: 148px 56px;
+  display: grid;
+  gap: 44px;
+}
+.atelier-hero-title {
+  font-family: var(--font-serif);
+  font-size: clamp(40px, 5.2vw, 74px);
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  margin: 14px 0 20px;
+  max-width: 780px;
+}
+.atelier-hero-title em {
+  font-family: var(--font-italic);
+  font-style: italic;
+  font-weight: 400;
+  color: var(--champagne);
+}
+.atelier-hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 20px;
+  padding-top: 28px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+.atelier-metric strong {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: clamp(24px, 2.6vw, 34px);
+  font-weight: 600;
+  color: var(--champagne);
+  line-height: 1.15;
+}
+.atelier-metric span {
+  font-size: 13px;
+  color: rgba(245, 242, 236, 0.82);
+}
+
+/* Manifesto Asymmetric Duo Photo Spread */
+.atelier-manifesto-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.05fr;
+  gap: 64px;
+  align-items: center;
+}
+.atelier-quote-block {
+  font-family: var(--font-italic);
+  font-style: italic;
+  font-size: clamp(24px, 2.5vw, 34px);
+  line-height: 1.35;
+  color: var(--charcoal);
+  padding-left: 24px;
+  border-left: 2px solid var(--champagne);
+  margin: 22px 0;
+}
+.atelier-photo-duo {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 18px;
+  align-items: end;
+}
+.atelier-photo-tall {
+  aspect-ratio: 3 / 4;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.atelier-photo-short {
+  aspect-ratio: 4 / 4.4;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.atelier-photo-tall img,
+.atelier-photo-short img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  transition: transform 700ms var(--ease);
+}
+.atelier-photo-tall:hover img,
+.atelier-photo-short:hover img { transform: scale(1.04); }
+
+/* Interactive Fabric Library (Dark Luxury Archive) */
+.fabric-archive {
+  display: grid;
+  grid-template-columns: 0.92fr 1.08fr;
+  gap: 48px;
+  align-items: stretch;
+}
+.fabric-tabs {
+  display: grid;
+  gap: 10px;
+}
+.fabric-tab-btn {
+  width: 100%;
+  text-align: left;
+  padding: 20px 22px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(245, 242, 236, 0.78);
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  transition: all 240ms var(--ease);
+}
+.fabric-tab-btn:hover {
+  border-color: rgba(180, 154, 112, 0.45);
+  color: var(--white);
+}
+.fabric-tab-btn.active {
+  background: rgba(180, 154, 112, 0.14);
+  border-color: var(--champagne);
+  color: var(--white);
+}
+.fabric-stage {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(180, 154, 112, 0.28);
+  border-radius: 18px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 0.92fr 1.08fr;
+}
+.fabric-stage-img {
+  position: relative;
+  min-height: 360px;
+  background: #1a1917;
+}
+.fabric-stage-img img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+.fabric-stage-body {
+  padding: 30px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+}
+.fabric-meter-row {
+  display: grid;
+  gap: 6px;
+}
+.fabric-meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: rgba(245, 242, 236, 0.8);
+}
+.fabric-meter-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.fabric-meter-fill {
+  height: 100%;
+  background: var(--champagne);
+  border-radius: 999px;
+  transition: width 420ms var(--ease);
+}
+
+/* Interactive 4-Step Bespoke Craftsmanship Process */
+.craft-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+}
+.craft-step-card {
+  text-align: left;
+  padding: 26px 22px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: all 240ms var(--ease);
+}
+.craft-step-card:hover {
+  border-color: var(--champagne);
+  transform: translateY(-3px);
+}
+.craft-step-card.active {
+  background: var(--charcoal);
+  color: var(--ivory);
+  border-color: var(--charcoal);
+}
+.craft-step-num {
+  font-family: var(--font-italic);
+  font-style: italic;
+  font-size: 28px;
+  line-height: 1;
+  color: var(--champagne-dark);
+}
+.craft-step-card.active .craft-step-num { color: var(--champagne); }
+.craft-step-card.active .muted { color: rgba(245, 242, 236, 0.78); }
+
+/* Boutiques Flagship Cards */
+.boutique-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.boutique-card {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 0.42fr 0.58fr;
+}
+.boutique-card-media {
+  position: relative;
+  min-height: 240px;
+}
+.boutique-card-media img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+.boutique-card-body {
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
 .table-card {
   background: var(--white);
   border-radius: var(--radius-lg);
@@ -1687,7 +1959,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .auth-mode-btn { font-size: 19px; }
   .bento-cats { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
   .bento-card, .bento-card.tall, .bento-card.wide { grid-row: span 1; grid-column: span 1; aspect-ratio: 4 / 5; }
-  .look-grid, .fit-lab, .editorial-grid, .detail-grid, .two-col, .shop-layout { grid-template-columns: 1fr; }
+  .look-grid, .fit-lab, .editorial-grid, .detail-grid, .two-col, .shop-layout, .atelier-manifesto-grid, .fabric-archive, .boutique-grid { grid-template-columns: 1fr; }
+  .atelier-hero-metrics, .craft-steps-grid { grid-template-columns: repeat(2, 1fr); }
+  .fabric-stage { grid-template-columns: 1fr; }
+  .fabric-stage-img { min-height: 280px; }
   .fit-lab { padding: 30px 22px; }
   .footer-grid { grid-template-columns: repeat(2, 1fr); }
   .admin-shell { grid-template-columns: 1fr; }
@@ -1741,7 +2016,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 @media (max-width: 520px) {
-  .product-grid, .product-grid.cols-3, .cat-grid, .footer-grid, .admin-kpi-grid { grid-template-columns: 1fr; }
+  .product-grid, .product-grid.cols-3, .cat-grid, .footer-grid, .admin-kpi-grid, .atelier-hero-metrics, .craft-steps-grid, .atelier-photo-duo, .boutique-card { grid-template-columns: 1fr; }
   .hero-meta { display: none; }
 }
 

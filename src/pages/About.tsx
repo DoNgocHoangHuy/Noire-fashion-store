@@ -1,65 +1,406 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Calendar, Clock, MapPin, Scissors, Sparkles } from 'lucide-react'
+import { motion } from 'framer-motion'
+
+const FABRICS = [
+  {
+    id: 'wool',
+    name: 'Len Virgin Biella Super 130s – 150s',
+    origin: 'Biella, Piedmont · Ý',
+    weight: '280 – 320 gsm',
+    image: '/images/knit-black.jpg',
+    categorySlug: 'suits',
+    categoryCta: 'Xem dòng Suit & Quần âu',
+    summary:
+      'Sợi len nguyên sinh chải kỹ với nguồn nước mềm vùng chân núi Alps mang lại độ rủ tự nhiên, đàn hồi chống nhăn cao và đứng phom vai sắc nét suốt ngày dài.',
+    metrics: [
+      { label: 'Độ thoáng khí 4 mùa', value: 90 },
+      { label: 'Độ đứng phom & hồi nhăn', value: 95 },
+      { label: 'Độ mịn bề mặt sợi', value: 92 },
+    ],
+  },
+  {
+    id: 'cashmere',
+    name: 'Cashmere 2-Ply Nguyên Bản',
+    origin: 'Alashan & dệt tại Ý',
+    weight: '480 – 520 gsm',
+    image: '/images/prod-knit.jpg',
+    categorySlug: 'outerwear',
+    categoryCta: 'Xem Áo khoác & Len Cashmere',
+    summary:
+      'Tuyển chọn từ lớp lông tơ mảnh dưới 15.5 micron, xoắn đôi 2-ply giúp áo măng tô và áo len cổ lọ giữ ấm vượt trội nhưng nhẹ tênh trên vai.',
+    metrics: [
+      { label: 'Độ mềm mượt tiếp xúc da', value: 98 },
+      { label: 'Khả năng giữ ấm tự nhiên', value: 96 },
+      { label: 'Trọng lượng siêu nhẹ', value: 91 },
+    ],
+  },
+  {
+    id: 'giza',
+    name: 'Cotton Ai Cập Giza 87 2-Ply',
+    origin: 'Châu thổ sông Nile · Dệt Albini',
+    weight: '120/2 Poplin',
+    image: '/images/atelier-craft.jpg',
+    categorySlug: 'long-sleeve',
+    categoryCta: 'Xem dòng Sơ mi & Áo tay dài',
+    summary:
+      'Dòng bông sợi siêu dài hiếm có với ánh bóng lụa tự nhiên không phai sau nhiều lần giặt, lý tưởng cho áo sơ mi công sở và sơ mi dạ tiệc.',
+    metrics: [
+      { label: 'Độ thoáng mát khí hậu nóng', value: 96 },
+      { label: 'Độ bền sợi qua nhiều lần giặt', value: 94 },
+      { label: 'Ánh mịn sang trọng tự nhiên', value: 93 },
+    ],
+  },
+  {
+    id: 'supima',
+    name: 'Supima Cotton & Linen Bỉ',
+    origin: 'California & Flanders',
+    weight: '220 – 260 gsm',
+    image: '/images/ss-white.jpg',
+    categorySlug: 'short-sleeve',
+    categoryCta: 'Xem Áo tay ngắn & Quần đùi',
+    summary:
+      'Xử lý mercerized chống xù lông kết hợp dệt dày đứng phom cho áo thun, polo dệt kim và quần đùi tây — mặc tối giản nhưng vẫn giữ khí chất chỉn chu.',
+    metrics: [
+      { label: 'Độ thấm hút & thoáng nhẹ', value: 95 },
+      { label: 'Giữ cổ áo không bai giãn', value: 90 },
+      { label: 'Cảm giác thoải mái hàng ngày', value: 97 },
+    ],
+  },
+] as const
+
+const CRAFT_STEPS = [
+  {
+    num: 'I',
+    title: 'Đo 24 thông số hình thể',
+    duration: '30 phút tại Boutique',
+    summary: 'Không chỉ đo ngực, eo, vai — nghệ nhân ghi nhận độ xuôi vai, tư thế đứng và tỷ lệ lưng để phom áo ôm trọn dáng tự nhiên.',
+    detail: 'Mọi thông số được lưu vào hồ sơ thành viên NOIRÉ để bạn đặt lại mẫu mới mà không cần đo lại từ đầu.',
+  },
+  {
+    num: 'II',
+    title: 'Cắt rập tay từng thân áo',
+    duration: '4 giờ thao tác',
+    summary: 'Từng mảnh vải được canh sợi dọc thủ công, đảm bảo đường kẻ caro hoặc vân dệt khớp tuyệt đối ở ve áo, vai và miệng túi.',
+    detail: 'Chừa sẵn biên vải 3cm bên trong giúp dễ dàng nới hoặc bóp phom miễn phí suốt vòng đời sản phẩm.',
+  },
+  {
+    num: 'III',
+    title: 'Dựng phom Half-Canvas',
+    duration: '14 giờ hoàn thiện',
+    summary: 'Lớp dựng lông ngựa tự nhiên khâu lược bên trong ngực áo thay vì ép keo cứng, giúp áo ôm theo thân người càng mặc càng mềm.',
+    detail: 'Cấu trúc vai mềm phong cách Napoli giải phóng hoàn toàn chuyển động cánh tay mà vẫn giữ bờ vai nam tính.',
+  },
+  {
+    num: 'IV',
+    title: 'Thử phom & Hoàn thiện khuy',
+    duration: '2 buổi Private Fitting',
+    summary: 'Thùa khuyết tay chỉ lụa, đính khuy sừng trâu tự nhiên và hấp tạo dáng hơi nước trước khi trao tay trong hộp cứng chữ ký.',
+    detail: 'Bao gồm bảo hành chỉnh sửa phom dáng miễn phí trong 30 ngày và dịch vụ hấp ủi chăm sóc tại cửa hàng.',
+  },
+] as const
 
 export function About() {
-  return (
-    <div className="page-offset" style={{ paddingBottom: 88 }}>
-      <div className="container">
-        <div className="sub-hero">
-          <span className="eyebrow">The Maison · About NOIRÉ</span>
-          <h1>Nghệ thuật tối giản vượt thời gian</h1>
-          <p className="muted" style={{ maxWidth: 640, margin: 0 }}>
-            Ra đời từ tình yêu dành cho những thước vải tự nhiên thượng hạng và tinh thần may đo Ý, NOIRÉ — Men&apos;s Atelier
-            kiến tạo tủ đồ tinh gọn nhưng đầy quyền lực cho người đàn ông hiện đại.
-          </p>
-        </div>
+  const [activeFabricId, setActiveFabricId] = useState<(typeof FABRICS)[number]['id']>('wool')
+  const [activeStepIdx, setActiveStepIdx] = useState(0)
 
-        <div className="editorial-grid" style={{ marginBottom: 68 }}>
-          <div className="editorial-frame">
-            <img src="/images/atelier-craft.jpg" alt="NOIRÉ Men's Atelier" />
-          </div>
-          <div style={{ display: 'grid', gap: 18 }}>
-            <span className="eyebrow">Triết lý thiết kế</span>
-            <h2 className="section-title" style={{ marginTop: 0 }}>Timeless. Refined. Essential.</h2>
-            <p className="muted" style={{ lineHeight: 1.85 }}>
-              Chúng tôi không chạy theo những xu hướng ngắn hạn. Mỗi chiếc áo măng tô cashmere, bộ tuxedo hay sơ mi Giza 87
-              đều được phát triển trên tỷ lệ vàng của hình thể nam giới châu Á kết hợp phom vai mềm đặc trưng của vùng Napoli.
+  const fabric = FABRICS.find((f) => f.id === activeFabricId) ?? FABRICS[0]
+  const activeStep = CRAFT_STEPS[activeStepIdx]
+
+  return (
+    <>
+      {/* 1. Cinematic Full-Bleed Maison Hero */}
+      <section className="atelier-hero">
+        <img src="/images/coat-camel.jpg" alt="NOIRÉ Men's Atelier — Nghệ thuật may đo đương đại" className="atelier-hero-bg" />
+        <div className="atelier-hero-scrim" />
+
+        <div className="container atelier-hero-inner">
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <span className="eyebrow" style={{ color: 'var(--champagne)' }}>
+              Maison NOIRÉ · Thành lập 2019 · Sài Gòn &amp; Hà Nội
+            </span>
+            <h1 className="atelier-hero-title">
+              Không chạy theo mùa mốt.
+              <br />
+              Chúng tôi may đo <em>sự trường tồn.</em>
+            </h1>
+            <p style={{ maxWidth: 560, fontSize: 15, color: 'rgba(245,242,236,0.84)', lineHeight: 1.75, margin: '0 0 28px' }}>
+              NOIRÉ — Men&apos;s Atelier ra đời từ niềm tin giản dị: một chiếc áo khoác tốt hay bộ suit chuẩn tỷ lệ có thể đồng hành
+              cùng người đàn ông qua cả một thập kỷ mà không cần đến những chi tiết phô trương.
             </p>
-            <p className="muted" style={{ lineHeight: 1.85 }}>
-              Từng đường kim mũi chỉ, khuy xà cừ tự nhiên và lớp lót lụa Bemberg đều được hoàn thiện thủ công tại xưởng
-              Atelier riêng ở trung tâm Quận 1, đảm bảo độ bền và sự thoải mái qua nhiều thập kỷ.
-            </p>
-            <div>
-              <Link to="/shop" className="btn-lux">
-                Khám phá bộ sưu tập <ArrowRight size={15} />
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <Link to="/contact" className="btn-lux champagne">
+                <Calendar size={15} /> Đặt lịch thử đồ riêng
               </Link>
+              <Link to="/collections" className="btn-lux outline-light">
+                Xem bộ sưu tập 2026 <ArrowRight size={15} />
+              </Link>
+            </div>
+          </motion.div>
+
+          <div className="atelier-hero-metrics">
+            <div className="atelier-metric">
+              <strong className="num">100%</strong>
+              <span>Chất liệu tự nhiên từ Ý, Ai Cập &amp; Bỉ</span>
+            </div>
+            <div className="atelier-metric">
+              <strong className="num">42</strong>
+              <span>Công đoạn cắt dựng &amp; hoàn thiện thủ công</span>
+            </div>
+            <div className="atelier-metric">
+              <strong className="num">18+</strong>
+              <span>Nghệ nhân may đo kinh nghiệm trên 15 năm</span>
+            </div>
+            <div className="atelier-metric">
+              <strong className="num">30 Ngày</strong>
+              <span>Chỉnh sửa phom dáng miễn phí tại Boutique</span>
             </div>
           </div>
         </div>
+      </section>
 
-        <div className="admin-kpi-grid">
-          <div className="admin-kpi">
-            <span>Nguồn vải Biella, Ý</span>
-            <strong>100%</strong>
-            <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>Len Virgin Super 130s, Cashmere &amp; Cotton Ai Cập</p>
-          </div>
-          <div className="admin-kpi">
-            <span>Nghệ nhân may đo</span>
-            <strong>18+</strong>
-            <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>Kinh nghiệm trên 15 năm dựng phom Bespoke</p>
-          </div>
-          <div className="admin-kpi">
-            <span>Khách hàng thân thiết</span>
-            <strong>4.200+</strong>
-            <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>Doanh nhân, kiến trúc sư &amp; nhà sáng tạo</p>
-          </div>
-          <div className="admin-kpi">
-            <span>Bảo hành phom dáng</span>
-            <strong>Trọn đời</strong>
-            <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>Chỉnh sửa số đo &amp; chăm sóc hấp ủi tại Boutique</p>
+      {/* 2. Brand Manifesto & Layered Editorial Duo */}
+      <section className="section section-white">
+        <div className="container">
+          <div className="atelier-manifesto-grid">
+            <div>
+              <span className="eyebrow">Triết lý của xưởng may</span>
+              <h2 className="section-title">Tỷ lệ chuẩn mực cho dáng người hiện đại</h2>
+              <blockquote className="atelier-quote-block">
+                &ldquo;Sự sang trọng thật sự không nằm ở logo lớn — nó hiện diện ở đường vai thả tự nhiên, độ rủ của ống quần và cảm giác nhẹ bẫng khi bạn bước đi.&rdquo;
+              </blockquote>
+              <p className="muted" style={{ lineHeight: 1.85, marginBottom: 16 }}>
+                Mỗi thiết kế tại NOIRÉ — từ áo thun Supima 260gsm mặc hàng ngày, sơ mi poplin Giza 87 cho đến bộ tuxedo dạ tiệc —
+                đều được tinh chỉnh rập riêng cho tỷ lệ hình thể nam giới châu Á, kết hợp cấu trúc vai mềm đặc trưng vùng Napoli.
+              </p>
+              <p className="muted" style={{ lineHeight: 1.85, marginBottom: 28 }}>
+                Chúng tôi chỉ tập trung 100% vào quần áo nam may đo và trang phục cốt lõi, loại bỏ những chi tiết thừa để toàn bộ ngân sách
+                dồn vào chất lượng sợi vải, khuy sừng tự nhiên và lớp lót lụa Bemberg thoáng khí.
+              </p>
+              <Link to="/shop" className="section-link">
+                Khám phá 64 thiết kế hiện hành <ArrowRight size={14} />
+              </Link>
+            </div>
+
+            <div className="atelier-photo-duo">
+              <div className="atelier-photo-tall">
+                <img src="/images/blazer-black.jpg" alt="Cấu trúc vai mềm và ve áo thủ công NOIRÉ" loading="lazy" />
+              </div>
+              <div className="atelier-photo-short">
+                <img src="/images/atelier-craft.jpg" alt="Sơ mi cotton Ai Cập Giza 87 may đo" loading="lazy" />
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+      </section>
+
+      {/* 3. Interactive Fabric Archive (Tactile Material Showcase) */}
+      <section className="section section-dark">
+        <div className="container">
+          <div className="section-head">
+            <div>
+              <span className="eyebrow" style={{ color: 'var(--champagne)' }}>Thư viện chất liệu nguyên bản</span>
+              <h2 className="section-title" style={{ color: '#fff' }}>Bốn dòng sợi làm nên di sản NOIRÉ</h2>
+            </div>
+            <span style={{ fontSize: 13.5, color: 'rgba(245,242,236,0.72)' }}>
+              Chọn từng dòng vải để xem thông số &amp; ứng dụng
+            </span>
+          </div>
+
+          <div className="fabric-archive">
+            <div className="fabric-tabs" role="tablist" aria-label="Chọn chất liệu vải">
+              {FABRICS.map((f, idx) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeFabricId === f.id}
+                  className={`fabric-tab-btn${activeFabricId === f.id ? ' active' : ''}`}
+                  onClick={() => setActiveFabricId(f.id)}
+                >
+                  <div>
+                    <div style={{ fontSize: 12, color: 'var(--champagne)', letterSpacing: '0.1em', marginBottom: 4 }}>
+                      0{idx + 1} · {f.origin}
+                    </div>
+                    <strong className="serif" style={{ fontSize: 19, fontWeight: 500 }}>{f.name}</strong>
+                  </div>
+                  <ArrowUpRight size={18} style={{ flexShrink: 0 }} />
+                </button>
+              ))}
+            </div>
+
+            <div className="fabric-stage">
+              <div className="fabric-stage-img">
+                <img key={fabric.image} src={fabric.image} alt={fabric.name} />
+              </div>
+              <div className="fabric-stage-body">
+                <div>
+                  <span className="eyebrow" style={{ color: 'var(--champagne)' }}>
+                    {fabric.origin} · {fabric.weight}
+                  </span>
+                  <h3 className="serif" style={{ fontSize: 26, margin: '8px 0 12px', color: '#fff', fontWeight: 500 }}>
+                    {fabric.name}
+                  </h3>
+                  <p style={{ margin: 0, fontSize: 14, lineHeight: 1.75, color: 'rgba(245,242,236,0.82)' }}>
+                    {fabric.summary}
+                  </p>
+                </div>
+
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {fabric.metrics.map((m) => (
+                    <div className="fabric-meter-row" key={m.label}>
+                      <div className="fabric-meter-head">
+                        <span>{m.label}</span>
+                        <strong className="num" style={{ color: 'var(--champagne)' }}>{m.value}%</strong>
+                      </div>
+                      <div className="fabric-meter-track">
+                        <div className="fabric-meter-fill" style={{ width: `${m.value}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <Link to={`/shop?category=${fabric.categorySlug}`} className="btn-lux champagne sm">
+                  {fabric.categoryCta} <ArrowRight size={14} />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Interactive 4-Step Craftsmanship Process */}
+      <section className="section">
+        <div className="container">
+          <div className="section-head">
+            <div>
+              <span className="eyebrow">Quy trình chế tác tại Atelier</span>
+              <h2 className="section-title">Từ thước vải thô đến phom dáng hoàn hảo</h2>
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: 'var(--stone)' }}>
+              <Scissors size={16} color="#785f36" /> Chọn từng công đoạn để xem chi tiết
+            </div>
+          </div>
+
+          <div className="craft-steps-grid">
+            {CRAFT_STEPS.map((step, idx) => (
+              <button
+                key={step.num}
+                type="button"
+                className={`craft-step-card${activeStepIdx === idx ? ' active' : ''}`}
+                onClick={() => setActiveStepIdx(idx)}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', width: '100%' }}>
+                  <span className="craft-step-num">{step.num}</span>
+                  <span className="muted" style={{ fontSize: 12 }}>{step.duration}</span>
+                </div>
+                <strong className="serif" style={{ fontSize: 19, lineHeight: 1.25 }}>{step.title}</strong>
+                <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.65 }}>
+                  {step.summary}
+                </p>
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="panel-box"
+            style={{
+              marginTop: 20,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 20,
+              flexWrap: 'wrap',
+              border: '1px solid var(--line)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, maxWidth: 740 }}>
+              <Sparkles size={20} color="#785f36" style={{ flexShrink: 0 }} />
+              <div style={{ fontSize: 14, lineHeight: 1.65 }}>
+                <strong>Giai đoạn {activeStep.num} · {activeStep.title}:</strong>{' '}
+                <span className="muted">{activeStep.detail}</span>
+              </div>
+            </div>
+            <Link to="/contact" className="btn-lux sm">
+              Đặt lịch trải nghiệm <ArrowRight size={14} />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Flagship Boutiques & Private Fitting CTA */}
+      <section className="section section-white">
+        <div className="container">
+          <div className="section-head">
+            <div>
+              <span className="eyebrow">Không gian trải nghiệm</span>
+              <h2 className="section-title">Hai cửa hàng Flagship tại Việt Nam</h2>
+            </div>
+            <Link to="/contact" className="section-link">
+              Đặt lịch hẹn riêng với Stylist <ArrowRight size={14} />
+            </Link>
+          </div>
+
+          <div className="boutique-grid">
+            <article className="boutique-card">
+              <div className="boutique-card-media">
+                <img src="/images/hero-smoking.jpg" alt="NOIRÉ Flagship Đồng Khởi TP.HCM" loading="lazy" />
+              </div>
+              <div className="boutique-card-body">
+                <div>
+                  <span className="eyebrow">TP. Hồ Chí Minh</span>
+                  <h3 className="serif" style={{ fontSize: 24, margin: '6px 0 10px' }}>NOIRÉ Đồng Khởi</h3>
+                  <div style={{ display: 'grid', gap: 7, fontSize: 13.5, color: 'var(--stone)' }}>
+                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <MapPin size={15} color="#785f36" /> 88 Đồng Khởi, P. Bến Nghé, Quận 1
+                    </span>
+                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <Clock size={15} color="#785f36" /> 09:30 – 21:30 hàng ngày
+                    </span>
+                  </div>
+                </div>
+                <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.65 }}>
+                  Tích hợp phòng thử đồ riêng tư, quầy chọn vải Biella trực tiếp và xưởng chỉnh phom lấy ngay trong ngày.
+                </p>
+                <Link to="/contact" className="btn-lux outline sm" style={{ alignSelf: 'flex-start' }}>
+                  Đặt lịch tại Quận 1 <ArrowRight size={14} />
+                </Link>
+              </div>
+            </article>
+
+            <article className="boutique-card">
+              <div className="boutique-card-media">
+                <img src="/images/cand-coat-black.jpg" alt="NOIRÉ Flagship Tràng Tiền Hà Nội" loading="lazy" />
+              </div>
+              <div className="boutique-card-body">
+                <div>
+                  <span className="eyebrow">Hà Nội</span>
+                  <h3 className="serif" style={{ fontSize: 24, margin: '6px 0 10px' }}>NOIRÉ Tràng Tiền</h3>
+                  <div style={{ display: 'grid', gap: 7, fontSize: 13.5, color: 'var(--stone)' }}>
+                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <MapPin size={15} color="#785f36" /> 24 Tràng Tiền, Quận Hoàn Kiếm
+                    </span>
+                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <Clock size={15} color="#785f36" /> 09:30 – 21:30 hàng ngày
+                    </span>
+                  </div>
+                </div>
+                <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.65 }}>
+                  Không gian kiến trúc Đông Dương đương đại trưng bày trọn bộ sưu tập Thu – Đông, măng tô Cashmere và suit 3 mảnh.
+                </p>
+                <Link to="/contact" className="btn-lux outline sm" style={{ alignSelf: 'flex-start' }}>
+                  Đặt lịch tại Hoàn Kiếm <ArrowRight size={14} />
+                </Link>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </>
   )
 }

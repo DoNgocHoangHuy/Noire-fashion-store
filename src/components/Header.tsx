@@ -10,7 +10,7 @@ export function Header() {
   const [scrolled, setScrolled] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  const isHome = pathname === '/' || pathname === '/collections'
+  const isHome = pathname === '/' || pathname === '/collections' || pathname === '/about'
   const isTransparent = isHome && !scrolled && !mobileOpen
   const isStaffOrAdmin = currentUser && (currentUser.role === 'Admin' || currentUser.role === 'Staff')
 
