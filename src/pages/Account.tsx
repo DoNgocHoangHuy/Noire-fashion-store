@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { LogOut, Package, Shield, User } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, LogOut, Package, PackageSearch, Shield, User } from 'lucide-react'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
 
@@ -18,6 +18,7 @@ export function Account() {
   const [authTab, setAuthTab] = useState<'login' | 'register' | 'forgot'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
   const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request')
@@ -45,6 +46,14 @@ export function Account() {
     }
   }, [currentUser])
 
+  function switchMode(next: 'login' | 'register' | 'forgot') {
+    setAuthTab(next)
+    setAuthError('')
+    setResetStep('request')
+    setResetNotice('')
+    setShowPassword(false)
+  }
+
   async function handleAuthSubmit(e: FormEvent) {
     e.preventDefault()
     setAuthError('')
@@ -61,11 +70,9 @@ export function Account() {
         setResetStep('confirm')
       } else {
         await resetPassword(email, resetCode, newPassword)
-        setAuthTab('login')
-        setResetStep('request')
+        switchMode('login')
         setResetCode('')
         setNewPassword('')
-        setResetNotice('')
       }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Thao tác thất bại.')
@@ -81,50 +88,91 @@ export function Account() {
 
   if (!currentUser) {
     return (
-      <div className="page-offset" style={{ paddingBottom: 88 }}>
-        <div className="container" style={{ maxWidth: 500 }}>
-          <div className="sub-hero" style={{ textAlign: 'center', borderBottom: 0, paddingBottom: 16 }}>
-            <span className="eyebrow">Thành viên NOIRÉ</span>
-            <h1>Tài khoản của bạn</h1>
+      <section className="auth-shell">
+        {/* Left: Luxury Editorial Campaign Panel */}
+        <div className="auth-visual">
+          <img
+            src={authTab === 'register' ? '/images/coat-camel.jpg' : '/images/hero-smoking.jpg'}
+            alt="NOIRÉ Men's Atelier"
+          />
+          <div className="auth-visual-inner">
+            <span className="eyebrow" style={{ color: 'var(--champagne)' }}>NOIRÉ · Men&apos;s Atelier</span>
+            <h1 className="auth-visual-title">
+              Phong thái <em>vượt thời gian.</em>
+            </h1>
+            <p style={{ margin: 0, fontSize: 14, color: 'rgba(245,242,236,0.82)', lineHeight: 1.7 }}>
+              Đăng nhập để quản lý lịch sử đơn hàng, lưu danh sách thiết kế yêu thích và hưởng đặc quyền chỉnh sửa phom dáng miễn phí.
+            </p>
+            <ul className="auth-perks">
+              <li><span className="auth-perks-dot" /> Lưu danh sách yêu thích đồng bộ mọi thiết bị</li>
+              <li><span className="auth-perks-dot" /> Theo dõi tiến độ giao hàng &amp; biên lai điện tử</li>
+              <li><span className="auth-perks-dot" /> Miễn phí chỉnh sửa phom dáng trong 30 ngày</li>
+            </ul>
           </div>
+        </div>
 
-          <div className="panel-box">
-            <div style={{ display: 'flex', gap: 20, borderBottom: '1px solid var(--line)', marginBottom: 24 }}>
-              {([
-                ['login', 'Đăng nhập'],
-                ['register', 'Đăng ký'],
-                ['forgot', 'Quên mật khẩu'],
-              ] as const).map(([key, label]) => (
+        {/* Right: Clean Architectural Form Canvas */}
+        <div className="auth-panel">
+          <div className="auth-card">
+            {authTab === 'forgot' ? (
+              <div>
                 <button
-                  key={key}
                   type="button"
-                  onClick={() => { setAuthTab(key); setAuthError(''); setResetStep('request'); setResetNotice('') }}
-                  style={{
-                    border: 0,
-                    background: 'transparent',
-                    padding: '10px 0',
-                    cursor: 'pointer',
-                    fontSize: 12.5,
-                    letterSpacing: '0.08em',
-                    textTransform: 'uppercase',
-                    fontWeight: authTab === key ? 600 : 400,
-                    color: authTab === key ? 'var(--charcoal)' : 'var(--stone)',
-                    borderBottom: authTab === key ? '2px solid var(--champagne-dark)' : '2px solid transparent',
-                  }}
+                  className="auth-inline-link"
+                  onClick={() => switchMode('login')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 14, textDecoration: 'none' }}
                 >
-                  {label}
+                  <ArrowLeft size={14} /> Quay lại đăng nhập
                 </button>
-              ))}
-            </div>
+                <h2 className="serif" style={{ fontSize: 30, margin: '0 0 6px', fontWeight: 600 }}>Khôi phục mật khẩu</h2>
+                <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+                  Nhập email tài khoản để nhận mã xác thực đặt lại mật khẩu mới.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <h2 className="serif" style={{ fontSize: 32, margin: '0 0 6px', fontWeight: 600 }}>
+                    {authTab === 'login' ? 'Chào mừng trở lại' : 'Tạo tài khoản mới'}
+                  </h2>
+                  <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+                    {authTab === 'login'
+                      ? 'Nhập thông tin tài khoản NOIRÉ của bạn để tiếp tục.'
+                      : 'Trở thành thành viên NOIRÉ chỉ trong chưa đầy một phút.'}
+                  </p>
+                </div>
 
-            <form onSubmit={(e) => void handleAuthSubmit(e)}>
+                <div className="auth-segment" role="tablist" aria-label="Chọn đăng nhập hoặc đăng ký">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authTab === 'login'}
+                    className={`auth-segment-btn${authTab === 'login' ? ' active' : ''}`}
+                    onClick={() => switchMode('login')}
+                  >
+                    Đăng nhập
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authTab === 'register'}
+                    className={`auth-segment-btn${authTab === 'register' ? ' active' : ''}`}
+                    onClick={() => switchMode('register')}
+                  >
+                    Đăng ký
+                  </button>
+                </div>
+              </>
+            )}
+
+            <form onSubmit={(e) => void handleAuthSubmit(e)} style={{ display: 'grid', gap: 2 }}>
               {authError && (
-                <div role="alert" style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(185,28,28,0.08)', color: '#991b1b', fontSize: 13, marginBottom: 16 }}>
+                <div role="alert" style={{ padding: '11px 14px', borderRadius: 8, background: 'rgba(185,28,28,0.09)', color: '#991b1b', fontSize: 13, marginBottom: 14 }}>
                   {authError}
                 </div>
               )}
               {resetNotice && authTab === 'forgot' && (
-                <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--champagne-soft)', color: 'var(--charcoal)', fontSize: 13, marginBottom: 16 }}>
+                <div style={{ padding: '11px 14px', borderRadius: 8, background: 'var(--champagne-soft)', color: 'var(--charcoal)', fontSize: 13, marginBottom: 14 }}>
                   {resetNotice}
                 </div>
               )}
@@ -133,71 +181,147 @@ export function Account() {
                 <>
                   <div className="field-lux">
                     <label htmlFor="auth-name">Họ và tên *</label>
-                    <input id="auth-name" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Nguyễn Minh Tuấn" />
+                    <input
+                      id="auth-name"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Nguyễn Minh Tuấn"
+                      style={{ height: 48, background: '#fff' }}
+                    />
                   </div>
                   <div className="field-lux">
                     <label htmlFor="auth-phone">Số điện thoại *</label>
-                    <input id="auth-phone" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0909123456" />
+                    <input
+                      id="auth-phone"
+                      required
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="0909123456"
+                      style={{ height: 48, background: '#fff' }}
+                    />
                   </div>
                 </>
               )}
 
               <div className="field-lux">
-                <label htmlFor="auth-email">Email *</label>
-                <input id="auth-email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
+                <label htmlFor="auth-email">Địa chỉ email *</label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="tenban@email.com"
+                  style={{ height: 48, background: '#fff' }}
+                />
               </div>
 
               {authTab !== 'forgot' && (
                 <div className="field-lux">
-                  <label htmlFor="auth-password">Mật khẩu *</label>
-                  <input
-                    id="auth-password"
-                    type="password"
-                    required
-                    minLength={6}
-                    autoComplete={authTab === 'login' ? 'current-password' : 'new-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
-                  />
+                  <div className="auth-label-row">
+                    <label htmlFor="auth-password">Mật khẩu *</label>
+                    {authTab === 'login' && (
+                      <button type="button" className="auth-inline-link" onClick={() => switchMode('forgot')}>
+                        Quên mật khẩu?
+                      </button>
+                    )}
+                  </div>
+                  <div className="auth-pw-wrap">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete={authTab === 'login' ? 'current-password' : 'new-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={authTab === 'login' ? 'Nhập mật khẩu' : 'Tối thiểu 6 ký tự'}
+                      style={{ height: 48, background: '#fff' }}
+                    />
+                    <button
+                      type="button"
+                      className="auth-pw-toggle"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
                 </div>
               )}
 
               {authTab === 'forgot' && resetStep === 'confirm' && (
                 <>
                   <div className="field-lux">
-                    <label htmlFor="auth-reset-code">Mã khôi phục (6 ký tự) *</label>
-                    <input id="auth-reset-code" required value={resetCode} onChange={(e) => setResetCode(e.target.value.toUpperCase())} placeholder="VD: A1B2C3" />
+                    <label htmlFor="auth-reset-code">Mã xác thực (6 ký tự) *</label>
+                    <input
+                      id="auth-reset-code"
+                      required
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.toUpperCase())}
+                      placeholder="VD: A1B2C3"
+                      style={{ height: 48, background: '#fff', letterSpacing: '0.12em', fontWeight: 600 }}
+                    />
                   </div>
                   <div className="field-lux">
                     <label htmlFor="auth-new-pass">Mật khẩu mới *</label>
-                    <input id="auth-new-pass" type="password" required minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Tối thiểu 6 ký tự" />
+                    <div className="auth-pw-wrap">
+                      <input
+                        id="auth-new-pass"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Tối thiểu 6 ký tự"
+                        style={{ height: 48, background: '#fff' }}
+                      />
+                      <button
+                        type="button"
+                        className="auth-pw-toggle"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      >
+                        {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
 
-              <button type="submit" className="btn-lux full" disabled={busy}>
-                {busy
-                  ? 'Đang xử lý…'
-                  : authTab === 'login'
-                    ? 'Đăng nhập'
-                    : authTab === 'register'
-                      ? 'Tạo tài khoản'
-                      : resetStep === 'request'
-                        ? 'Tạo mã khôi phục'
-                        : 'Đặt lại mật khẩu'}
+              <button type="submit" className="btn-lux full" disabled={busy} style={{ marginTop: 8 }}>
+                <span>
+                  {busy
+                    ? 'Đang xử lý…'
+                    : authTab === 'login'
+                      ? 'Đăng nhập'
+                      : authTab === 'register'
+                        ? 'Tạo tài khoản'
+                        : resetStep === 'request'
+                          ? 'Gửi mã xác thực'
+                          : 'Cập nhật mật khẩu'}
+                </span>
+                {!busy && <ArrowRight size={15} />}
               </button>
-
-              <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)', textAlign: 'center', fontSize: 13 }}>
-                <span className="muted">Đặt hàng không cần tài khoản? </span>
-                <Link to="/track-order" style={{ color: 'var(--champagne-dark)', fontWeight: 600, textDecoration: 'underline' }}>
-                  Tra cứu đơn khách vãng lai
-                </Link>
-              </div>
             </form>
+
+            <div className="auth-divider">hoặc</div>
+
+            <Link to="/track-order" className="auth-guest-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <PackageSearch size={19} color="#785f36" />
+                <div>
+                  <strong style={{ display: 'block', lineHeight: 1.3 }}>Tra cứu đơn hàng khách vãng lai</strong>
+                  <span className="muted" style={{ fontSize: 12 }}>Kiểm tra đơn bằng mã đơn và SĐT không cần đăng nhập</span>
+                </div>
+              </div>
+              <ArrowRight size={16} color="#57544f" />
+            </Link>
           </div>
         </div>
-      </div>
+      </section>
     )
   }
 
