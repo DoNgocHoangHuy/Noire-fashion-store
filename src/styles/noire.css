@@ -1828,6 +1828,192 @@ button, input, select, textarea { font: inherit; color: inherit; }
   gap: 14px;
 }
 
+/* ---------- Contact & Private Fitting Concierge Page ---------- */
+.contact-hero {
+  position: relative;
+  min-height: 62vh;
+  background: #0d0d0c;
+  color: var(--white);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.contact-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  opacity: 0.62;
+}
+.contact-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(12, 12, 11, 0.88) 0%, rgba(12, 12, 11, 0.56) 60%, rgba(12, 12, 11, 0.42) 100%),
+    linear-gradient(180deg, rgba(12, 12, 11, 0.52) 0%, rgba(12, 12, 11, 0.14) 36%, rgba(12, 12, 11, 0.95) 100%);
+}
+.contact-hero-inner {
+  position: relative;
+  z-index: 2;
+  padding-block: 144px 48px;
+  display: grid;
+  gap: 36px;
+}
+.contact-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.contact-quick-card {
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--ivory);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 220ms var(--ease), background-color 220ms var(--ease), transform 220ms var(--ease);
+}
+.contact-quick-card:hover {
+  border-color: var(--champagne);
+  background: rgba(180, 154, 112, 0.14);
+  transform: translateY(-2px);
+}
+
+.contact-studio-grid {
+  display: grid;
+  grid-template-columns: 1.18fr 0.82fr;
+  gap: 34px;
+  align-items: start;
+}
+.contact-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--ivory);
+  margin-bottom: 24px;
+}
+.contact-mode-tab {
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--stone);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 200ms var(--ease);
+}
+.contact-mode-tab.active {
+  background: var(--charcoal);
+  color: var(--ivory);
+}
+
+.slot-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.slot-chip {
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--ivory-soft);
+  color: var(--charcoal);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 180ms var(--ease);
+}
+.slot-chip:hover { border-color: var(--charcoal); }
+.slot-chip.active {
+  background: var(--charcoal);
+  border-color: var(--charcoal);
+  color: var(--ivory);
+}
+
+.boutique-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.boutique-visual-box {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+}
+.boutique-visual-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+}
+.boutique-status-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(17, 17, 17, 0.82);
+  backdrop-filter: blur(8px);
+  color: var(--ivory);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.faq-list {
+  display: grid;
+  gap: 12px;
+  max-width: 880px;
+  margin: 0 auto;
+}
+.faq-card {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.faq-trigger {
+  width: 100%;
+  padding: 18px 22px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--charcoal);
+}
+.faq-body {
+  padding: 0 22px 18px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--stone);
+}
+
 .table-card {
   background: var(--white);
   border-radius: var(--radius-lg);
@@ -1959,7 +2145,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .auth-mode-btn { font-size: 19px; }
   .bento-cats { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
   .bento-card, .bento-card.tall, .bento-card.wide { grid-row: span 1; grid-column: span 1; aspect-ratio: 4 / 5; }
-  .look-grid, .fit-lab, .editorial-grid, .detail-grid, .two-col, .shop-layout, .atelier-manifesto-grid, .fabric-archive, .boutique-grid { grid-template-columns: 1fr; }
+  .look-grid, .fit-lab, .editorial-grid, .detail-grid, .two-col, .shop-layout, .atelier-manifesto-grid, .fabric-archive, .boutique-grid, .contact-studio-grid { grid-template-columns: 1fr; }
+  .contact-quick-grid { grid-template-columns: 1fr; }
   .atelier-hero-metrics, .craft-steps-grid { grid-template-columns: repeat(2, 1fr); }
   .fabric-stage { grid-template-columns: 1fr; }
   .fabric-stage-img { min-height: 280px; }
