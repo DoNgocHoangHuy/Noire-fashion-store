@@ -1,0 +1,141 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ArrowRight, Minus, Plus, Tag, Trash2 } from 'lucide-react'
+import { formatVnd } from '../api'
+import { useStore } from '../context/StoreContext'
+
+export function Cart() {
+  const { cart, products, cartSubtotal, updateCartQty, removeFromCart, validateDiscount } = useStore()
+  const [promoInput, setPromoInput] = useState('')
+  const [appliedCode, setAppliedCode] = useState('')
+  const [discountAmount, setDiscountAmount] = useState(0)
+  const [promoError, setPromoError] = useState('')
+
+  const shippingFee = cartSubtotal >= 2000000 || cartSubtotal === 0 ? 0 : 45000
+  const grandTotal = Math.max(0, cartSubtotal - discountAmount + shippingFee)
+
+  async function applyPromo() {
+    try {
+      const res = await validateDiscount(promoInput, cartSubtotal)
+      if (res.error) {
+        setPromoError(res.error)
+        setAppliedCode('')
+        setDiscountAmount(0)
+      } else if (res.discount) {
+        setPromoError('')
+        setAppliedCode(res.discount.code)
+        setDiscountAmount(res.amount)
+      }
+    } catch {
+      setPromoError('Không thể kiểm tra mã ưu đãi lúc này.')
+    }
+  }
+
+  return (
+    <div className="page-offset" style={{ paddingBottom: 88 }}>
+      <div className="container">
+        <div className="sub-hero">
+          <span className="eyebrow">Shopping Bag</span>
+          <h1>Giỏ hàng của bạn</h1>
+        </div>
+
+        {cart.length === 0 ? (
+          <div className="panel-box" style={{ textAlign: 'center', padding: '72px 24px' }}>
+            <p className="muted" style={{ marginBottom: 22 }}>Chưa có thiết kế nào trong giỏ hàng của bạn.</p>
+            <Link to="/shop" className="btn-lux">Tiếp tục mua sắm</Link>
+          </div>
+        ) : (
+          <div className="two-col">
+            <div className="panel-box" style={{ display: 'grid', gap: 18 }}>
+              {cart.map((item) => {
+                const prod = products.find((p) => p.id === item.productId)
+                if (!prod) return null
+                return (
+                  <div className="cart-row" key={item.key} style={{ gridTemplateColumns: '100px 1fr' }}>
+                    <img src={item.image || prod.images[0]} alt={prod.name} style={{ width: 100, height: 128 }} />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                        <div>
+                          <div className="eyebrow" style={{ color: 'var(--stone)' }}>{prod.categoryLabel}</div>
+                          <Link to={`/product/${prod.slug}`} className="serif" style={{ fontSize: 22, fontWeight: 600 }}>
+                            {prod.name}
+                          </Link>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.key)}
+                          style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--stone)' }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                      <div className="muted" style={{ fontSize: 13 }}>
+                        Màu sắc: {item.color} · Kích cỡ: {item.size}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 12 }}>
+                        <div className="qty-box">
+                          <button type="button" onClick={() => updateCartQty(item.key, item.quantity - 1)}><Minus size={13} /></button>
+                          <span className="num">{item.quantity}</span>
+                          <button type="button" onClick={() => updateCartQty(item.key, item.quantity + 1)}><Plus size={13} /></button>
+                        </div>
+                        <strong className="num" style={{ fontSize: 16 }}>{formatVnd(prod.price * item.quantity)}</strong>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="panel-box" style={{ display: 'grid', gap: 18 }}>
+              <h3 className="serif" style={{ fontSize: 26, margin: 0 }}>Tóm tắt đơn hàng</h3>
+
+              <div>
+                <div className="eyebrow" style={{ color: 'var(--stone)', marginBottom: 8 }}>
+                  Mã ưu đãi (Thử: NOIRE10, ATELIER500)
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    placeholder="Nhập mã giảm giá..."
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value)}
+                    style={{ flex: 1, height: 42, padding: '0 14px', borderRadius: 10, border: '1px solid var(--line-strong)', background: 'var(--ivory-soft)' }}
+                  />
+                  <button type="button" className="btn-lux sm" onClick={() => void applyPromo()}>
+                    <Tag size={13} /> Áp dụng
+                  </button>
+                </div>
+                {promoError && <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 6 }}>{promoError}</div>}
+                {appliedCode && <div style={{ fontSize: 12, color: '#166534', marginTop: 6 }}>Đã áp dụng mã {appliedCode}.</div>}
+              </div>
+
+              <div style={{ display: 'grid', gap: 10, paddingTop: 12, borderTop: '1px solid var(--line)', fontSize: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span className="muted">Tạm tính</span>
+                  <span className="num">{formatVnd(cartSubtotal)}</span>
+                </div>
+                {discountAmount > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--champagne-dark)' }}>
+                    <span>Ưu đãi ({appliedCode})</span>
+                    <span className="num">-{formatVnd(discountAmount)}</span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span className="muted">Phí vận chuyển</span>
+                  <span className="num">{shippingFee === 0 ? 'Miễn phí' : formatVnd(shippingFee)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 12, borderTop: '1px solid var(--line)', fontSize: 18, fontWeight: 600 }}>
+                  <span>Tổng cộng</span>
+                  <span className="num">{formatVnd(grandTotal)}</span>
+                </div>
+              </div>
+
+              <Link to={appliedCode ? `/checkout?promo=${appliedCode}` : '/checkout'} className="btn-lux full">
+                Tiến hành thanh toán <ArrowRight size={15} />
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,525 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+import bcrypt from 'bcryptjs'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const dataDir = path.join(__dirname, 'data')
+fs.mkdirSync(dataDir, { recursive: true })
+
+export const dbPath = path.join(dataDir, 'noire.db')
+export const db = new DatabaseSync(dbPath)
+
+db.exec('PRAGMA foreign_keys = ON;')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    phone TEXT DEFAULT '',
+    address TEXT DEFAULT '',
+    city TEXT DEFAULT 'TP. Hồ Chí Minh',
+    role TEXT NOT NULL DEFAULT 'Customer',
+    tier TEXT NOT NULL DEFAULT 'Member',
+    total_spent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS categories (
+    slug TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    tagline TEXT NOT NULL,
+    image TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS products (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    sku TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    subtitle TEXT NOT NULL,
+    category TEXT NOT NULL REFERENCES categories(slug),
+    price INTEGER NOT NULL,
+    compare_at_price INTEGER,
+    sizes_json TEXT NOT NULL,
+    material TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    care TEXT NOT NULL,
+    description TEXT NOT NULL,
+    stock INTEGER NOT NULL DEFAULT 0,
+    featured INTEGER NOT NULL DEFAULT 0,
+    is_new INTEGER NOT NULL DEFAULT 0,
+    best_seller INTEGER NOT NULL DEFAULT 0,
+    sold_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS product_variants (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    color_name TEXT NOT NULL,
+    color_hex TEXT NOT NULL,
+    image_url TEXT NOT NULL,
+    hover_image_url TEXT NOT NULL,
+    gallery_json TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS discounts (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    type TEXT NOT NULL,
+    value INTEGER NOT NULL,
+    min_order INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    used_count INTEGER NOT NULL DEFAULT 0,
+    description TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    customer_name TEXT NOT NULL,
+    customer_email TEXT NOT NULL,
+    customer_phone TEXT NOT NULL,
+    address TEXT NOT NULL,
+    city TEXT NOT NULL,
+    payment_method TEXT NOT NULL,
+    payment_status TEXT NOT NULL DEFAULT 'COD',
+    transaction_id TEXT,
+    delivery_slot TEXT DEFAULT 'Sáng (08:30 – 12:00)',
+    gift_wrap INTEGER NOT NULL DEFAULT 0,
+    subtotal INTEGER NOT NULL,
+    discount_amount INTEGER NOT NULL DEFAULT 0,
+    shipping_fee INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL,
+    promo_code TEXT,
+    status TEXT NOT NULL DEFAULT 'Pending',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    image TEXT NOT NULL,
+    size TEXT NOT NULL,
+    color TEXT NOT NULL,
+    price INTEGER NOT NULL,
+    quantity INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS wishlist_items (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, product_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS contact_inquiries (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+    email TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS password_resets (
+    token TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS meta_migrations (
+    key TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+  );
+`)
+
+// Ensure new payment columns exist on older DB files
+const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name)
+if (!orderCols.includes('payment_status')) db.exec("ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'COD'")
+if (!orderCols.includes('transaction_id')) db.exec('ALTER TABLE orders ADD COLUMN transaction_id TEXT')
+if (!orderCols.includes('delivery_slot')) db.exec("ALTER TABLE orders ADD COLUMN delivery_slot TEXT DEFAULT 'Sáng (08:30 – 12:00)'")
+if (!orderCols.includes('gift_wrap')) db.exec('ALTER TABLE orders ADD COLUMN gift_wrap INTEGER NOT NULL DEFAULT 0')
+
+function buildCatalog64() {
+  // Helper to construct rich, distinct products per category with color-accurate verified images
+  const V = {
+    ssWhiteModel: { colorName: 'Trắng sứ Alabaster', colorHex: '#F7F5F0', image: '/images/ss-white.jpg', hover: '/images/tee-white-fold.jpg', gallery: ['/images/ss-white.jpg', '/images/tee-white-fold.jpg'] },
+    ssWhitePortrait: { colorName: 'Trắng ngà Ivory', colorHex: '#EFECE5', image: '/images/ss-polo-navy.jpg', hover: '/images/tee-white-fold.jpg', gallery: ['/images/ss-polo-navy.jpg', '/images/tee-white-fold.jpg'] },
+    ssBlack: { colorName: 'Đen Obsidian', colorHex: '#151517', image: '/images/tee-black.jpg', hover: '/images/tee-navy.jpg', gallery: ['/images/tee-black.jpg', '/images/shorts-navy.jpg'] },
+    ssNavy: { colorName: 'Xanh Navy Đêm', colorHex: '#182849', image: '/images/tee-navy.jpg', hover: '/images/tee-black.jpg', gallery: ['/images/tee-navy.jpg', '/images/shorts-navy.jpg'] },
+    ssBurgundy: { colorName: 'Đỏ Rượu Bordeaux', colorHex: '#63161C', image: '/images/tee-burgundy.jpg', hover: '/images/tee-black.jpg', gallery: ['/images/tee-burgundy.jpg', '/images/shorts-navy.jpg'] },
+
+    lsShirtWhite: { colorName: 'Trắng sứ Alabaster', colorHex: '#F7F5F0', image: '/images/atelier-craft.jpg', hover: '/images/shirt-black.jpg', gallery: ['/images/atelier-craft.jpg', '/images/shirt-black.jpg', '/images/shirt-white.jpg'] },
+    lsShirtStripe: { colorName: 'Xanh Sọc Milano', colorHex: '#6D9BC3', image: '/images/shirt-gray.jpg', hover: '/images/shirt-white.jpg', gallery: ['/images/shirt-gray.jpg', '/images/shirt-white.jpg'] },
+    lsShirtChambray: { colorName: 'Xanh Chambray', colorHex: '#4E6B8A', image: '/images/ss-shirt.jpg', hover: '/images/shirt-white.jpg', gallery: ['/images/ss-shirt.jpg', '/images/shirt-white.jpg'] },
+    lsKnitIvory: { colorName: 'Trắng ngà Ivory', colorHex: '#EAE5D9', image: '/images/prod-knit.jpg', hover: '/images/cand-knit-black.jpg', gallery: ['/images/prod-knit.jpg', '/images/cand-knit-black.jpg'] },
+    lsKnitCharcoal: { colorName: 'Xám Than Melange', colorHex: '#3B3E3B', image: '/images/cand-knit-black.jpg', hover: '/images/prod-knit.jpg', gallery: ['/images/cand-knit-black.jpg', '/images/prod-knit.jpg'] },
+
+    owCamel: { colorName: 'Vàng cát Camel', colorHex: '#B8956A', image: '/images/coat-camel.jpg', hover: '/images/cand-coat-black.jpg', gallery: ['/images/coat-camel.jpg', '/images/blazer-navy.jpg'] },
+    owBlack: { colorName: 'Đen Obsidian', colorHex: '#17171A', image: '/images/cand-coat-black.jpg', hover: '/images/coat-camel.jpg', gallery: ['/images/cand-coat-black.jpg', '/images/blazer-black.jpg'] },
+    owOlive: { colorName: 'Xanh Olive Rừng', colorHex: '#56543E', image: '/images/coat-trench.jpg', hover: '/images/cand-coat-black.jpg', gallery: ['/images/coat-trench.jpg', '/images/cand-coat-black.jpg'] },
+    owTerracotta: { colorName: 'Nâu Đất Nung', colorHex: '#9C5B42', image: '/images/jacket-bomber.jpg', hover: '/images/coat-trench.jpg', gallery: ['/images/jacket-bomber.jpg', '/images/coat-camel.jpg'] },
+    owSandBlazer: { colorName: 'Vàng cát Sartorial', colorHex: '#C8A67A', image: '/images/blazer-navy.jpg', hover: '/images/coat-camel.jpg', gallery: ['/images/blazer-navy.jpg', '/images/coat-camel.jpg'] },
+
+    shBlack: { colorName: 'Đen than', colorHex: '#1C222D', image: '/images/shorts-black.jpg', hover: '/images/shorts-slate.jpg', gallery: ['/images/shorts-black.jpg', '/images/shorts-slate.jpg'] },
+    shSlate: { colorName: 'Xám đá Slate', colorHex: '#5A5E63', image: '/images/shorts-slate.jpg', hover: '/images/shorts-black.jpg', gallery: ['/images/shorts-slate.jpg', '/images/shorts-black.jpg'] },
+    shKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '/images/shorts-khaki.jpg', hover: '/images/shorts-cream.jpg', gallery: ['/images/shorts-khaki.jpg', '/images/shorts-cream.jpg'] },
+    shCream: { colorName: 'Kem Linen', colorHex: '#DDD5C4', image: '/images/shorts-cream.jpg', hover: '/images/shorts-khaki.jpg', gallery: ['/images/shorts-cream.jpg', '/images/shorts-khaki.jpg'] },
+
+    trBlack: { colorName: 'Đen than', colorHex: '#1E2631', image: '/images/trousers-black.jpg', hover: '/images/trousers-slate-clean.jpg', gallery: ['/images/trousers-black.jpg', '/images/trousers-slate-clean.jpg'] },
+    trSlate: { colorName: 'Xám đá Slate', colorHex: '#5A5E63', image: '/images/trousers-slate-clean.jpg', hover: '/images/trousers-black.jpg', gallery: ['/images/trousers-slate-clean.jpg', '/images/trousers-black.jpg'] },
+    trKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '/images/trousers-gray.jpg', hover: '/images/trousers-black.jpg', gallery: ['/images/trousers-gray.jpg', '/images/shorts-cream.jpg'] },
+
+    suTuxedo: { colorName: 'Đen Midnight', colorHex: '#101116', image: '/images/hero-smoking.jpg', hover: '/images/blazer-black.jpg', gallery: ['/images/hero-smoking.jpg', '/images/blazer-black.jpg'] },
+    suBlack: { colorName: 'Đen Obsidian', colorHex: '#15171E', image: '/images/blazer-black.jpg', hover: '/images/hero-smoking.jpg', gallery: ['/images/blazer-black.jpg', '/images/cand-coat-black.jpg'] },
+    suNavy: { colorName: 'Xanh Navy Đêm', colorHex: '#1A2E5A', image: '/images/knit-black.jpg', hover: '/images/cand-suit-gray.jpg', gallery: ['/images/knit-black.jpg', '/images/cand-suit-gray.jpg'] },
+    suCobalt: { colorName: 'Xanh Cobalt Ý', colorHex: '#24468A', image: '/images/cand-suit-gray.jpg', hover: '/images/knit-black.jpg', gallery: ['/images/cand-suit-gray.jpg', '/images/trousers-beige.jpg'] },
+    suCheck: { colorName: 'Xanh Caro Biella', colorHex: '#395680', image: '/images/trousers-beige.jpg', hover: '/images/cand-suit-gray.jpg', gallery: ['/images/trousers-beige.jpg', '/images/cand-suit-gray.jpg'] },
+  }
+
+  const raw = [
+    // ==================== 1. ÁO TAY NGẮN (11 mẫu) ====================
+    { sku: 'NR-SS-01', name: 'Áo Thun Supima Cổ Tròn Atelier', sub: 'Mercerized Supima Cotton Crew Tee', cat: 'short-sleeve', price: 1450000, cmp: 1650000, mat: '100% Cotton Supima Mỹ 220gsm', isNew: 1, best: 1, sold: 248, vars: [V.ssWhiteModel, V.ssBlack, V.ssNavy, V.ssBurgundy] },
+    { sku: 'NR-SS-02', name: 'Áo Thun Heavyweight Tối Giản', sub: 'Structured 260gsm Boxy Essential Tee', cat: 'short-sleeve', price: 1650000, mat: '100% Cotton hữu cơ dệt dày đứng phom', isNew: 1, best: 1, sold: 192, vars: [V.ssBlack, V.ssWhiteModel, V.ssNavy] },
+    { sku: 'NR-SS-03', name: 'Áo Polo Dệt Kim Tay Ngắn Milano', sub: 'Fine-Gauge Ribbed Knit Polo', cat: 'short-sleeve', price: 2450000, cmp: 2800000, mat: '70% Cotton Ai Cập, 30% Lụa Tơ Tằm', isNew: 1, best: 1, sold: 175, vars: [V.ssNavy, V.ssBlack, V.ssWhitePortrait] },
+    { sku: 'NR-SS-04', name: 'Áo Thun Cổ Tròn Pima Trắng Ngà', sub: 'Peruvian Pima Soft-Touch Tee', cat: 'short-sleeve', price: 1350000, mat: '100% Pima Cotton Peru siêu thoáng', isNew: 0, best: 1, sold: 164, vars: [V.ssWhitePortrait, V.ssBlack, V.ssBurgundy] },
+    { sku: 'NR-SS-05', name: 'Áo Polo Piqué Cổ Đức Ý', sub: 'Breathable Italian Honeycomb Polo', cat: 'short-sleeve', price: 2150000, mat: '100% Cotton Piqué tổ ong 2-ply', isNew: 1, best: 0, sold: 118, vars: [V.ssBurgundy, V.ssNavy, V.ssBlack, V.ssWhiteModel] },
+    { sku: 'NR-SS-06', name: 'Áo Sơ Mi Tay Ngắn Cổ Cuban Linen', sub: 'Relaxed Camp-Collar Resort Shirt', cat: 'short-sleeve', price: 2350000, mat: '100% Linen Bỉ dệt thưa mát mẻ', isNew: 1, best: 0, sold: 94, vars: [V.ssWhiteModel, V.ssNavy, V.ssBlack] },
+    { sku: 'NR-SS-07', name: 'Áo Thun Mercerized Bóng Mờ', sub: 'Silky Mercerized Jersey T-Shirt', cat: 'short-sleeve', price: 1750000, mat: '100% Cotton Mercerized xử lý chống xù', isNew: 0, best: 0, sold: 132, vars: [V.ssBlack, V.ssBurgundy, V.ssWhiteModel] },
+    { sku: 'NR-SS-08', name: 'Áo Polo Khoá Kéo Champagne Zip', sub: 'Quarter-Zip Minimalist Knit Polo', cat: 'short-sleeve', price: 2750000, mat: '85% Merino Siêu Mảnh, 15% Silk', isNew: 1, best: 0, sold: 87, vars: [V.ssNavy, V.ssBlack, V.ssWhitePortrait] },
+    { sku: 'NR-SS-09', name: 'Áo Thun Cổ Tim Pha Cashmere', sub: 'Cashmere-Blend V-Neck Essential', cat: 'short-sleeve', price: 2250000, mat: '85% Cotton Giza, 15% Cashmere', isNew: 0, best: 0, sold: 76, vars: [V.ssBurgundy, V.ssWhiteModel, V.ssBlack] },
+    { sku: 'NR-SS-10', name: 'Áo Sơ Mi Tay Ngắn Cotton Poplin', sub: 'Crisp Tailored Short-Sleeve Shirt', cat: 'short-sleeve', price: 2200000, mat: '100% Cotton Poplin dệt khít ít nhăn', isNew: 0, best: 0, sold: 109, vars: [V.ssWhitePortrait, V.ssNavy, V.ssBlack] },
+    { sku: 'NR-SS-11', name: 'Áo Thun Relaxed Fit Cổ Cao Nhẹ', sub: 'Mock-Neck Minimalist Jersey Tee', cat: 'short-sleeve', price: 1590000, mat: '100% Cotton Combed 240gsm', isNew: 1, best: 0, sold: 68, vars: [V.ssBlack, V.ssWhiteModel, V.ssNavy] },
+
+    // ==================== 2. ÁO TAY DÀI (11 mẫu) ====================
+    { sku: 'NR-LS-01', name: 'Sơ Mi Cotton Ai Cập Giza 87', sub: 'Tailored 2-Ply Egyptian Poplin Shirt', cat: 'long-sleeve', price: 2950000, mat: '100% Cotton Giza 87 2-ply 120/2', isNew: 1, best: 1, sold: 203, vars: [V.lsShirtWhite, V.lsShirtStripe, V.lsShirtChambray] },
+    { sku: 'NR-LS-02', name: 'Áo Len Cổ Lọ Cashmere Nguyên Bản', sub: 'Fine Ribbed 2-Ply Cashmere Turtleneck', cat: 'long-sleeve', price: 4650000, cmp: 5200000, mat: '100% Cashmere 2-ply 12-gauge Biella', isNew: 1, best: 1, sold: 146, vars: [V.lsKnitIvory, V.lsKnitCharcoal] },
+    { sku: 'NR-LS-03', name: 'Sơ Mi Kẻ Sọc Milano Cổ Spread', sub: 'Bengal Stripe Italian Dress Shirt', cat: 'long-sleeve', price: 3150000, mat: '100% Cotton Albini Ý dệt sọc dọc', isNew: 1, best: 1, sold: 158, vars: [V.lsShirtStripe, V.lsShirtWhite, V.lsShirtChambray] },
+    { sku: 'NR-LS-04', name: 'Áo Len Cổ Shawl Melange Thủ Công', sub: 'Heavyweight Shawl-Collar Wool Knit', cat: 'long-sleeve', price: 4950000, mat: '100% Len Virgin Scotland đan vặn thừng', isNew: 1, best: 0, sold: 91, vars: [V.lsKnitCharcoal, V.lsKnitIvory] },
+    { sku: 'NR-LS-05', name: 'Sơ Mi Chambray Xanh Đá Atelier', sub: 'Washed Indigo Chambray Casual Shirt', cat: 'long-sleeve', price: 2750000, mat: '100% Cotton Chambray Nhật Bản dệt thoi', isNew: 0, best: 0, sold: 114, vars: [V.lsShirtChambray, V.lsShirtWhite, V.lsShirtStripe] },
+    { sku: 'NR-LS-06', name: 'Sơ Mi Lụa Satin Dạ Tiệc Trắng Sứ', sub: 'Evening Silk-Cotton Formal Shirt', cat: 'long-sleeve', price: 3850000, mat: '60% Lụa Mulberry, 40% Cotton Ai Cập', isNew: 1, best: 0, sold: 79, vars: [V.lsShirtWhite, V.lsShirtStripe] },
+    { sku: 'NR-LS-07', name: 'Áo Len Cổ Tròn Merino Siêu Mảnh', sub: 'Extra-Fine Merino Crewneck Sweater', cat: 'long-sleeve', price: 3450000, mat: '100% Len Merino Úc 19.5 micron', isNew: 0, best: 1, sold: 137, vars: [V.lsKnitIvory, V.lsKnitCharcoal] },
+    { sku: 'NR-LS-08', name: 'Sơ Mi Oxford Dệt Mắt Rổ Cổ Nút', sub: 'Button-Down Heavy Oxford Shirt', cat: 'long-sleeve', price: 2650000, mat: '100% Royal Oxford Cotton', isNew: 0, best: 0, sold: 121, vars: [V.lsShirtStripe, V.lsShirtChambray, V.lsShirtWhite] },
+    { sku: 'NR-LS-09', name: 'Áo Cardigan Len Cashmere 5 Khuy', sub: 'Fine-Knit Atelier Layering Cardigan', cat: 'long-sleeve', price: 5150000, mat: '100% Cashmere 2-ply, khuy sừng tự nhiên', isNew: 1, best: 0, sold: 64, vars: [V.lsKnitCharcoal, V.lsKnitIvory] },
+    { sku: 'NR-LS-10', name: 'Sơ Mi Cổ Trụ Mandarin Tối Giản', sub: 'Minimalist Band-Collar Linen Shirt', cat: 'long-sleeve', price: 2850000, mat: '55% Linen Ý, 45% Cotton thoáng mát', isNew: 0, best: 0, sold: 88, vars: [V.lsShirtWhite, V.lsShirtChambray] },
+    { sku: 'NR-LS-11', name: 'Áo Polo Tay Dài Len Merino', sub: 'Long-Sleeve Tailored Knit Polo', cat: 'long-sleeve', price: 3650000, mat: '100% Merino Wool dệt mịn mặc 4 mùa', isNew: 1, best: 0, sold: 73, vars: [V.lsKnitIvory, V.lsKnitCharcoal] },
+
+    // ==================== 3. ÁO KHOÁC (11 mẫu) ====================
+    { sku: 'NR-OW-01', name: 'Áo Măng Tô Cashmere Milano', sub: 'Belted Virgin Wool & Cashmere Overcoat', cat: 'outerwear', price: 12800000, cmp: 14500000, mat: '85% Len Virgin Ý, 15% Cashmere 520gsm', isNew: 1, best: 1, sold: 84, vars: [V.owCamel, V.owBlack, V.owOlive] },
+    { sku: 'NR-OW-02', name: 'Áo Khoác Field Parka Chống Nước', sub: 'Storm-System Technical Cotton Parka', cat: 'outerwear', price: 7450000, mat: '100% Cotton Gabardine phủ chống thấm Storm-System', isNew: 1, best: 1, sold: 96, vars: [V.owOlive, V.owBlack, V.owTerracotta] },
+    { sku: 'NR-OW-03', name: 'Áo Khoác Sartorial Camel & Đen', sub: 'Structured Smart-Casual Tailored Jacket', cat: 'outerwear', price: 8600000, mat: '90% Cotton Twill Ý, 10% Cashmere', isNew: 1, best: 0, sold: 71, vars: [V.owSandBlazer, V.owBlack, V.owCamel] },
+    { sku: 'NR-OW-04', name: 'Áo Khoác Bomber Tối Giản Đất Nung', sub: 'Minimalist Zip-Front Atelier Bomber', cat: 'outerwear', price: 5850000, cmp: 6400000, mat: 'Vải Technical Twill mờ cao cấp, khoá đồng YKK Excella', isNew: 1, best: 1, sold: 112, vars: [V.owTerracotta, V.owOlive, V.owBlack] },
+    { sku: 'NR-OW-05', name: 'Áo Măng Tô Đen Obsidian Dáng Dài', sub: 'Single-Breasted Charcoal Wool Topcoat', cat: 'outerwear', price: 11900000, mat: '100% Len Virgin Ý chải mịn 480gsm', isNew: 1, best: 0, sold: 63, vars: [V.owBlack, V.owCamel] },
+    { sku: 'NR-OW-06', name: 'Áo Trench Coat Cổ Điển Milano', sub: 'Water-Repellent Gabardine Trench', cat: 'outerwear', price: 9800000, mat: '100% Cotton Gabardine dệt chéo chống nước', isNew: 0, best: 0, sold: 58, vars: [V.owCamel, V.owOlive, V.owBlack] },
+    { sku: 'NR-OW-07', name: 'Áo Khoác Overshirt Len Dạ Mềm', sub: 'Double-Faced Wool Shirt Jacket', cat: 'outerwear', price: 6250000, mat: '100% Double-Faced Merino Wool không lót', isNew: 1, best: 0, sold: 89, vars: [V.owOlive, V.owSandBlazer, V.owBlack] },
+    { sku: 'NR-OW-08', name: 'Áo Khoác Safari 4 Túi Đai Eo', sub: 'Belted Linen-Wool Safari Jacket', cat: 'outerwear', price: 7900000, mat: '60% Linen, 40% Virgin Wool đứng phom', isNew: 0, best: 0, sold: 52, vars: [V.owSandBlazer, V.owOlive, V.owTerracotta] },
+    { sku: 'NR-OW-09', name: 'Áo Khoác Harrington Cổ Đứng', sub: 'Brushed Suede-Touch Blouson Jacket', cat: 'outerwear', price: 6800000, mat: 'Cotton Chải Nhung Ý mềm mại, lót lụa kẻ', isNew: 0, best: 0, sold: 77, vars: [V.owTerracotta, V.owBlack, V.owOlive] },
+    { sku: 'NR-OW-10', name: 'Áo Khoác Peacoat 2 Hàng Khuy', sub: 'Heavy Melton Wool Naval Peacoat', cat: 'outerwear', price: 10500000, mat: '100% Melton Wool 600gsm giữ ấm tối đa', isNew: 1, best: 0, sold: 49, vars: [V.owBlack, V.owCamel] },
+    { sku: 'NR-OW-11', name: 'Áo Khoác Blouson Len Cashmere', sub: 'Luxury Knit-Trimmed Cashmere Blouson', cat: 'outerwear', price: 11200000, mat: '90% Virgin Wool, 10% Cashmere', isNew: 1, best: 0, sold: 44, vars: [V.owCamel, V.owBlack, V.owTerracotta] },
+
+    // ==================== 4. QUẦN ĐÙI (10 mẫu) ====================
+    { sku: 'NR-SH-01', name: 'Quần Đùi Tây Xếp Ly Cạp Cao', sub: 'Double-Pleated Tailored Dress Shorts', cat: 'shorts', price: 2150000, mat: '100% Fresco Wool Ý thoáng mát', isNew: 1, best: 1, sold: 142, vars: [V.shCream, V.shBlack, V.shSlate, V.shKhaki] },
+    { sku: 'NR-SH-02', name: 'Quần Đùi Chino May Đo 7 Inch', sub: 'Tailored 7-Inch Cotton Twill Shorts', cat: 'shorts', price: 1750000, cmp: 1950000, mat: '98% Cotton Ai Cập, 2% Elastane co giãn nhẹ', isNew: 1, best: 1, sold: 168, vars: [V.shKhaki, V.shBlack, V.shSlate, V.shCream] },
+    { sku: 'NR-SH-03', name: 'Quần Đùi Gurkha Đai Cài Cổ Điển', sub: 'High-Waist Gurkha Buckle Shorts', cat: 'shorts', price: 2350000, mat: '100% Cotton Drill Ý dày dặn tôn dáng', isNew: 1, best: 0, sold: 93, vars: [V.shBlack, V.shCream, V.shKhaki] },
+    { sku: 'NR-SH-04', name: 'Quần Đùi Linen Resort Dây Rút', sub: 'Relaxed Belgian Linen Drawstring Shorts', cat: 'shorts', price: 1850000, mat: '100% Linen Bỉ tự nhiên mát mẻ', isNew: 1, best: 0, sold: 115, vars: [V.shSlate, V.shCream, V.shKhaki] },
+    { sku: 'NR-SH-05', name: 'Quần Đùi Bermuda Ống Đứng Atelier', sub: 'Architectural Knee-Length Bermuda Shorts', cat: 'shorts', price: 2050000, mat: '100% Tropical Wool mỏng nhẹ ít nhăn', isNew: 0, best: 0, sold: 84, vars: [V.shBlack, V.shSlate, V.shCream] },
+    { sku: 'NR-SH-06', name: 'Quần Đùi Seersucker Mùa Hè', sub: 'Textured Cotton Seersucker Shorts', cat: 'shorts', price: 1950000, mat: '100% Cotton Seersucker dệt nổi không bám da', isNew: 0, best: 0, sold: 71, vars: [V.shSlate, V.shBlack, V.shKhaki] },
+    { sku: 'NR-SH-07', name: 'Quần Đùi Dệt Kim Resort Cashmere', sub: 'Fine-Knit Lounge Tailored Shorts', cat: 'shorts', price: 2650000, mat: '85% Cotton Pima, 15% Cashmere mềm mịn', isNew: 1, best: 0, sold: 62, vars: [V.shCream, V.shBlack] },
+    { sku: 'NR-SH-08', name: 'Quần Đùi Twill Không Ly Tối Giản', sub: 'Flat-Front Minimalist Twill Shorts', cat: 'shorts', price: 1690000, mat: '100% Compact Cotton Twill', isNew: 0, best: 0, sold: 104, vars: [V.shKhaki, V.shSlate, V.shBlack] },
+    { sku: 'NR-SH-09', name: 'Quần Đùi Đai Hông Side-Adjuster', sub: 'Beltless Side-Tab Tailored Shorts', cat: 'shorts', price: 2250000, mat: '100% Len Mùa Hè 240gsm', isNew: 1, best: 0, sold: 77, vars: [V.shBlack, V.shKhaki, V.shCream] },
+    { sku: 'NR-SH-10', name: 'Quần Đùi Safari Túi Hộp Tinh Giản', sub: 'Refined Utility Cotton Shorts', cat: 'shorts', price: 1990000, mat: '100% Cotton Ripstop mượt cao cấp', isNew: 0, best: 0, sold: 66, vars: [V.shKhaki, V.shBlack, V.shSlate] },
+
+    // ==================== 5. QUẦN DÀI (11 mẫu) ====================
+    { sku: 'NR-TR-01', name: 'Quần Âu May Đo Cạp Cao Đen Than', sub: 'High-Rise Tailored Virgin Wool Trousers', cat: 'trousers', price: 3850000, mat: '100% Fresco Wool 280gsm thoáng khí', isNew: 1, best: 1, sold: 184, vars: [V.trBlack, V.trSlate, V.trKhaki] },
+    { sku: 'NR-TR-02', name: 'Quần Tây Xếp Ly Đôi Gurkha Ý', sub: 'Double-Pleated Gurkha Wool Trousers', cat: 'trousers', price: 4250000, cmp: 4700000, mat: '100% Vitale Barberis Canonico Wool', isNew: 1, best: 1, sold: 152, vars: [V.trSlate, V.trBlack, V.trKhaki] },
+    { sku: 'NR-TR-03', name: 'Quần Chino Cotton Ý Phom Ôm Vừa', sub: 'Tailored Italian Stretch Cotton Chinos', cat: 'trousers', price: 2950000, mat: '97% Cotton Ai Cập, 3% Elastane', isNew: 0, best: 1, sold: 171, vars: [V.trKhaki, V.trBlack, V.trSlate] },
+    { sku: 'NR-TR-04', name: 'Quần Dài Flannel Len Chải Mùa Đông', sub: 'Brushed Wool Flannel Dress Trousers', cat: 'trousers', price: 4450000, mat: '100% Flannel Wool 340gsm giữ form hoàn hảo', isNew: 1, best: 0, sold: 88, vars: [V.trSlate, V.trBlack] },
+    { sku: 'NR-TR-05', name: 'Quần Âu Dây Rút Smart-Tailored', sub: 'Drawstring Elastic-Waist Wool Pants', cat: 'trousers', price: 3650000, mat: '100% Travel Wool chống nhăn tuyệt đối', isNew: 1, best: 0, sold: 129, vars: [V.trBlack, V.trSlate, V.trKhaki] },
+    { sku: 'NR-TR-06', name: 'Quần Tây Ống Suông Relaxed Pleat', sub: 'Wide-Leg Draped Sartorial Trousers', cat: 'trousers', price: 4100000, mat: '100% High-Twist Wool độ rủ cao', isNew: 1, best: 0, sold: 94, vars: [V.trSlate, V.trKhaki, V.trBlack] },
+    { sku: 'NR-TR-07', name: 'Quần Jean Selvedge Nhật Đen Tuyền', sub: '13oz Japanese Raw Selvedge Denim', cat: 'trousers', price: 3950000, mat: '100% Selvedge Denim dệt biên đỏ Okayama', isNew: 0, best: 0, sold: 112, vars: [V.trBlack, V.trSlate] },
+    { sku: 'NR-TR-08', name: 'Quần Dài Linen Pha Lụa Mùa Hè', sub: 'Silk-Linen Breathable Tailored Pants', cat: 'trousers', price: 3750000, mat: '65% Linen Ý, 35% Lụa tự nhiên', isNew: 1, best: 0, sold: 76, vars: [V.trKhaki, V.trSlate, V.trBlack] },
+    { sku: 'NR-TR-09', name: 'Quần Tây Side-Adjuster Không Đai', sub: 'Beltless Metal-Buckle Dress Trousers', cat: 'trousers', price: 3990000, mat: '100% Super 120s Virgin Wool', isNew: 0, best: 0, sold: 103, vars: [V.trBlack, V.trSlate] },
+    { sku: 'NR-TR-10', name: 'Quần Dài Nhung Tăm Corduroy Ý', sub: 'Fine-Wale Italian Corduroy Trousers', cat: 'trousers', price: 3550000, mat: '100% Cotton Corduroy 14-wale mềm mịn', isNew: 1, best: 0, sold: 61, vars: [V.trKhaki, V.trBlack] },
+    { sku: 'NR-TR-11', name: 'Quần Tây Công Sở Chống Nhăn 4 Chiều', sub: 'Performance Merino Suiting Trousers', cat: 'trousers', price: 3450000, mat: '96% Merino Wool, 4% Lycra', isNew: 0, best: 0, sold: 118, vars: [V.trSlate, V.trBlack, V.trKhaki] },
+
+    // ==================== 6. SUIT & VEST (10 mẫu) ====================
+    { sku: 'NR-SU-01', name: 'Bộ Tuxedo Dạ Tiệc Le Smoking', sub: 'Midnight Satin Peak-Lapel Bespoke Tuxedo', cat: 'suits', price: 16900000, mat: '100% Barathea Wool Anh Quốc, ve lụa Silk Satin', isNew: 1, best: 1, sold: 64, vars: [V.suTuxedo, V.suBlack] },
+    { sku: 'NR-SU-02', name: 'Blazer May Đo Len Ý Atelier', sub: 'Half-Canvas Super 130s Virgin Wool Blazer', cat: 'suits', price: 7900000, mat: '100% Super 130s Virgin Wool Biella', isNew: 1, best: 1, sold: 132, vars: [V.suBlack, V.suNavy, V.suCobalt, V.owSandBlazer] },
+    { sku: 'NR-SU-03', name: 'Bộ Suit 3 Mảnh Kẻ Caro Biella', sub: 'Three-Piece Italian Windowpane Wool Suit', cat: 'suits', price: 14200000, cmp: 15800000, mat: '100% Merino Wool Super 140s dệt caro', isNew: 1, best: 1, sold: 78, vars: [V.suCheck, V.suCobalt, V.suNavy] },
+    { sku: 'NR-SU-04', name: 'Bộ Suit Doanh Nhân Xanh Navy Đêm', sub: 'Executive Midnight Navy Two-Piece Suit', cat: 'suits', price: 12900000, mat: '100% Super 130s Worsted Wool', isNew: 1, best: 1, sold: 115, vars: [V.suNavy, V.suBlack, V.suCobalt] },
+    { sku: 'NR-SU-05', name: 'Bộ Suit Bespoke Xanh Cobalt Lót Lụa', sub: 'Cobalt Blue Silk-Lined Italian Suit', cat: 'suits', price: 13600000, mat: '100% Virgin Wool, lót lụa hoạ tiết Paisley', isNew: 1, best: 0, sold: 57, vars: [V.suCobalt, V.suNavy, V.suCheck] },
+    { sku: 'NR-SU-06', name: 'Bộ Suit Double-Breasted 6 Khuy', sub: 'Six-Button Peak-Lapel Power Suit', cat: 'suits', price: 15400000, mat: '100% Super 150s Wool Ý dựng Full-Canvas', isNew: 1, best: 0, sold: 48, vars: [V.suBlack, V.suNavy, V.suTuxedo] },
+    { sku: 'NR-SU-07', name: 'Blazer Không Cấu Trúc Mùa Hè Camel', sub: 'Unstructured Soft-Shoulder Camel Blazer', cat: 'suits', price: 7400000, mat: '55% Linen, 45% Virgin Wool thoáng nhẹ', isNew: 0, best: 0, sold: 91, vars: [V.owSandBlazer, V.suNavy, V.suBlack] },
+    { sku: 'NR-SU-08', name: 'Bộ Suit Công Sở Đen Obsidian', sub: 'Timeless Charcoal-Black Tailored Suit', cat: 'suits', price: 12500000, mat: '100% High-Twist Wool chống nhăn khi đi máy bay', isNew: 0, best: 0, sold: 104, vars: [V.suBlack, V.suTuxedo, V.suNavy] },
+    { sku: 'NR-SU-09', name: 'Blazer Hopsack Du Lịch Xanh Đêm', sub: 'Crease-Resistant Hopsack Travel Blazer', cat: 'suits', price: 8200000, mat: '100% Open-Weave Hopsack Wool Biella', isNew: 1, best: 0, sold: 83, vars: [V.suNavy, V.suCobalt, V.suBlack] },
+    { sku: 'NR-SU-10', name: 'Bộ Suit Lễ Phục Cưới Atelier', sub: 'Ceremonial Shawl-Lapel Silk-Trim Suit', cat: 'suits', price: 17500000, cmp: 19200000, mat: '100% Super 160s Wool & Silk Satin', isNew: 1, best: 0, sold: 42, vars: [V.suTuxedo, V.suCheck, V.suNavy] },
+  ]
+
+  return raw.map((item, idx) => ({
+    id: `p-${String(idx + 1).padStart(2, '0')}`,
+    slug: item.name
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, ''),
+    sku: item.sku,
+    name: item.name,
+    subtitle: item.sub,
+    category: item.cat,
+    price: item.price,
+    compareAtPrice: item.cmp ?? null,
+    sizes: ['S', 'M', 'L', 'XL'],
+    material: item.mat,
+    origin: 'Chế tác thủ công tại NOIRÉ Men’s Atelier — Vải nhập khẩu Ý',
+    care: 'Giặt khô hoặc giặt nhẹ theo nhãn chất liệu. Ủi hơi nước nhiệt độ thấp.',
+    description: `${item.name} (${item.sub}) mang đường cắt sắc nét chuẩn mực, cân bằng hoàn hảo giữa sự thoải mái hàng ngày và vẻ sang trọng vượt thời gian của NOIRÉ.`,
+    stock: 10 + ((idx * 7) % 34),
+    featured: idx % 3 === 0 ? 1 : 0,
+    isNew: item.isNew,
+    bestSeller: item.best,
+    soldCount: item.sold,
+    variants: item.vars,
+  }))
+}
+
+function syncV3Catalog() {
+  const migrated = db.prepare("SELECT 1 FROM meta_migrations WHERE key = 'catalog_v3_64items'").get()
+  if (migrated) return
+
+  const now = new Date().toISOString()
+
+  db.exec('BEGIN')
+  try {
+    // Rebuild categories & products cleanly to 6 pure clothing categories & 64 items
+    db.exec('DELETE FROM wishlist_items')
+    db.exec('DELETE FROM product_variants')
+    db.exec('DELETE FROM products')
+    db.exec('DELETE FROM categories')
+
+    const insertCat = db.prepare(
+      'INSERT INTO categories (slug, name, tagline, image, sort_order) VALUES (?, ?, ?, ?, ?)',
+    )
+    const categories = [
+      ['short-sleeve', 'Áo tay ngắn', 'Polo dệt kim, Supima & sơ mi Cuban', '/images/ss-white.jpg', 1],
+      ['long-sleeve', 'Áo tay dài', 'Sơ mi Giza 87 & len Cashmere 2-ply', '/images/prod-knit.jpg', 2],
+      ['outerwear', 'Áo khoác', 'Măng tô Cashmere, Trench & Parka', '/images/coat-camel.jpg', 3],
+      ['shorts', 'Quần đùi', 'Quần đùi tây xếp ly, Gurkha & Linen', '/images/shorts-cream.jpg', 4],
+      ['trousers', 'Quần dài', 'Quần âu cạp cao, Chino & Selvedge', '/images/trousers-black.jpg', 5],
+      ['suits', 'Suit & Vest', 'Tuxedo Le Smoking, 3 mảnh & Blazer Ý', '/images/hero-smoking.jpg', 6],
+    ]
+    for (const c of categories) insertCat.run(...c)
+
+    const insertProd = db.prepare(`
+      INSERT INTO products (
+        id, slug, sku, name, subtitle, category, price, compare_at_price,
+        sizes_json, material, origin, care, description, stock, featured, is_new, best_seller, sold_count, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    const insertVar = db.prepare(`
+      INSERT INTO product_variants (
+        id, product_id, color_name, color_hex, image_url, hover_image_url, gallery_json, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+
+    const catalog = buildCatalog64()
+    for (const p of catalog) {
+      insertProd.run(
+        p.id, p.slug, p.sku, p.name, p.subtitle, p.category, p.price, p.compareAtPrice,
+        JSON.stringify(p.sizes), p.material, p.origin, p.care, p.description,
+        p.stock, p.featured, p.isNew, p.bestSeller, p.soldCount, now,
+      )
+      p.variants.forEach((v, idx) => {
+        insertVar.run(
+          `${p.id}-v${idx + 1}`, p.id, v.colorName, v.colorHex, v.image, v.hover, JSON.stringify(v.gallery), idx,
+        )
+      })
+    }
+
+    // Seed users / discounts / sample orders if missing
+    const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get().c
+    if (userCount === 0) {
+      const insertUser = db.prepare(`
+        INSERT INTO users (id, full_name, email, password_hash, phone, address, city, role, tier, total_spent, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      insertUser.run('u-admin', 'Trần Minh Quân', 'admin@noire-atelier.vn', bcrypt.hashSync('Admin@2026', 10), '0909 888 999', '88 Đồng Khởi, Quận 1', 'TP. Hồ Chí Minh', 'Admin', 'Atelier VIP', 48200000, '2025-02-14')
+      insertUser.run('u-vip', 'Nguyễn Hoàng Nam', 'nam.nguyen@gmail.com', bcrypt.hashSync('Noire@2026', 10), '0912 345 678', '15 Lý Thái Tổ, Hoàn Kiếm', 'Hà Nội', 'Customer', 'Atelier VIP', 28600000, '2025-08-21')
+      insertUser.run('u-staff', 'Lê Gia Bảo', 'stylist@noire-atelier.vn', bcrypt.hashSync('Staff@2026', 10), '0988 123 456', '42 Lê Lợi, Hải Châu', 'Đà Nẵng', 'Staff', 'Member', 7900000, '2025-10-05')
+    }
+
+    const discCount = db.prepare('SELECT COUNT(*) AS c FROM discounts').get().c
+    if (discCount === 0) {
+      const insertDiscount = db.prepare(`
+        INSERT INTO discounts (id, code, type, value, min_order, active, used_count, description)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      insertDiscount.run('d-01', 'NOIRE10', 'percent', 10, 2000000, 1, 42, 'Ưu đãi 10% cho đơn từ 2.000.000₫')
+      insertDiscount.run('d-02', 'ATELIER500', 'fixed', 500000, 5000000, 1, 19, 'Giảm thẳng 500.000₫ cho đơn từ 5.000.000₫')
+      insertDiscount.run('d-03', 'VIP20', 'percent', 20, 12000000, 1, 8, 'Đặc quyền VIP giảm 20% đơn từ 12.000.000₫')
+    }
+
+    const orderCount = db.prepare('SELECT COUNT(*) AS c FROM orders').get().c
+    if (orderCount === 0) {
+      const insertOrder = db.prepare(`
+        INSERT INTO orders (id, code, user_id, customer_name, customer_email, customer_phone, address, city, payment_method, payment_status, transaction_id, subtotal, discount_amount, shipping_fee, total, promo_code, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      const insertOrderItem = db.prepare(`
+        INSERT INTO order_items (order_id, product_id, name, image, size, color, price, quantity)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      insertOrder.run('ord-01', 'NR-2026-0842', 'u-vip', 'Nguyễn Hoàng Nam', 'nam.nguyen@gmail.com', '0912 345 678', '15 Lý Thái Tổ, Hoàn Kiếm', 'Hà Nội', 'BankTransfer', 'Paid', 'VQR-884210', 20700000, 2070000, 0, 18630000, 'NOIRE10', 'Delivered', '2026-12-18T09:15:00Z')
+      insertOrderItem.run('ord-01', 'p-23', 'Áo Măng Tô Cashmere Milano', '/images/coat-camel.jpg', 'L', 'Vàng cát Camel', 12800000, 1)
+      insertOrderItem.run('ord-01', 'p-56', 'Blazer May Đo Len Ý Atelier', '/images/blazer-black.jpg', 'L', 'Đen Obsidian', 7900000, 1)
+
+      insertOrder.run('ord-02', 'NR-2026-0843', null, 'Phạm Đức Anh', 'ducanh.pham@outlook.com', '0938 776 221', '214 Pasteur, Quận 3', 'TP. Hồ Chí Minh', 'Card', 'Paid', 'CARD-991042', 8500000, 500000, 0, 8000000, 'ATELIER500', 'Shipping', '2026-12-21T14:40:00Z')
+      insertOrderItem.run('ord-02', 'p-13', 'Áo Len Cổ Lọ Cashmere Nguyên Bản', '/images/prod-knit.jpg', 'M', 'Trắng ngà Ivory', 4650000, 1)
+      insertOrderItem.run('ord-02', 'p-44', 'Quần Âu May Đo Cạp Cao Đen Than', '/images/trousers-black.jpg', 'M', 'Đen than', 3850000, 1)
+    }
+
+    // Seed sample wishlist items
+    const adminExists = db.prepare("SELECT 1 FROM users WHERE id = 'u-admin'").get()
+    if (adminExists) {
+      db.prepare('INSERT OR IGNORE INTO wishlist_items (user_id, product_id, created_at) VALUES (?, ?, ?)').run('u-admin', 'p-23', now)
+      db.prepare('INSERT OR IGNORE INTO wishlist_items (user_id, product_id, created_at) VALUES (?, ?, ?)').run('u-admin', 'p-55', now)
+    }
+
+    db.prepare("INSERT INTO meta_migrations (key, applied_at) VALUES ('catalog_v3_64items', ?)").run(now)
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+syncV3Catalog()
+
+export function buildVietQr(orderCode, amount) {
+  const bankCode = 'MB'
+  const bankName = 'MB Bank (Ngân hàng Quân Đội)'
+  const accountNo = '0909888999'
+  const accountName = 'NOIRE MENS ATELIER'
+  const transferMemo = `NOIRE ${orderCode}`
+  const qrUrl = `https://img.vietqr.io/image/${bankCode}-${accountNo}-compact2.png?amount=${Math.round(amount)}&addInfo=${encodeURIComponent(transferMemo)}&accountName=${encodeURIComponent(accountName)}`
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
+  return { bankCode, bankName, accountNo, accountName, amount: Math.round(amount), transferMemo, qrUrl, expiresAt }
+}
+
+export function hydrateProduct(row) {
+  if (!row) return null
+  const cat = db.prepare('SELECT name FROM categories WHERE slug = ?').get(row.category)
+  const variants = db
+    .prepare('SELECT * FROM product_variants WHERE product_id = ? ORDER BY sort_order ASC')
+    .all(row.id)
+    .map((v) => ({
+      id: v.id,
+      name: v.color_name,
+      hex: v.color_hex,
+      image: v.image_url,
+      hoverImage: v.hover_image_url,
+      gallery: JSON.parse(v.gallery_json),
+    }))
+
+  const images = variants.length > 0
+    ? Array.from(new Set(variants.flatMap((v) => v.gallery)))
+    : ['/images/prod-knit.jpg']
+
+  return {
+    id: row.id,
+    slug: row.slug,
+    sku: row.sku,
+    name: row.name,
+    subtitle: row.subtitle,
+    category: row.category,
+    categoryLabel: cat?.name ?? row.category,
+    price: row.price,
+    compareAtPrice: row.compare_at_price ?? undefined,
+    images,
+    colors: variants,
+    sizes: JSON.parse(row.sizes_json),
+    material: row.material,
+    origin: row.origin,
+    care: row.care,
+    description: row.description,
+    stock: row.stock,
+    featured: Boolean(row.featured),
+    isNew: Boolean(row.is_new),
+    bestSeller: Boolean(row.best_seller),
+    soldCount: row.sold_count,
+  }
+}
+
+export function sanitizeUser(u) {
+  if (!u) return null
+  return {
+    id: u.id,
+    fullName: u.full_name,
+    email: u.email,
+    phone: u.phone,
+    address: u.address,
+    city: u.city,
+    role: u.role,
+    tier: u.tier,
+    joinedAt: u.created_at,
+    totalSpent: u.total_spent,
+  }
+}
+
+export function hydrateOrder(row) {
+  const items = db
+    .prepare('SELECT product_id, name, image, size, color, price, quantity FROM order_items WHERE order_id = ?')
+    .all(row.id)
+    .map((i) => ({
+      productId: i.product_id,
+      name: i.name,
+      image: i.image,
+      size: i.size,
+      color: i.color,
+      price: i.price,
+      quantity: i.quantity,
+    }))
+  const order = {
+    id: row.id,
+    code: row.code,
+    customerName: row.customer_name,
+    customerEmail: row.customer_email,
+    customerPhone: row.customer_phone,
+    address: row.address,
+    city: row.city,
+    paymentMethod: row.payment_method,
+    paymentStatus: row.payment_status || 'COD',
+    transactionId: row.transaction_id ?? undefined,
+    deliverySlot: row.delivery_slot ?? undefined,
+    giftWrap: Boolean(row.gift_wrap),
+    subtotal: row.subtotal,
+    discountAmount: row.discount_amount,
+    shippingFee: row.shipping_fee,
+    total: row.total,
+    promoCode: row.promo_code ?? undefined,
+    status: row.status,
+    createdAt: row.created_at,
+    items,
+  }
+  if (row.payment_method === 'BankTransfer' && order.paymentStatus !== 'Paid') {
+    order.vietQr = buildVietQr(order.code, order.total)
+  }
+  return order
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.tmp/
+.npm-cache/
+server/data/*.db
+server/data/*.db-journal
+server/data/*.db-wal
+server/data/*.db-shm
+server/uploads/*
+!server/uploads/.gitkeep
+.env
+.env.local
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,133 @@
+export type CategorySlug = 'short-sleeve' | 'long-sleeve' | 'outerwear' | 'shorts' | 'trousers' | 'suits'
+
+export interface ProductColor {
+  id?: string
+  name: string
+  hex: string
+  image: string
+  hoverImage?: string
+  gallery: string[]
+}
+
+export interface Product {
+  id: string
+  slug: string
+  sku: string
+  name: string
+  subtitle: string
+  category: CategorySlug
+  categoryLabel: string
+  price: number
+  compareAtPrice?: number
+  images: string[]
+  colors: ProductColor[]
+  sizes: string[]
+  material: string
+  origin: string
+  care: string
+  description: string
+  stock: number
+  featured?: boolean
+  isNew?: boolean
+  bestSeller?: boolean
+  soldCount: number
+}
+
+export interface CartItem {
+  key: string
+  productId: string
+  size: string
+  color: string
+  image: string
+  quantity: number
+}
+
+export type OrderStatus = 'Pending' | 'Processing' | 'Shipping' | 'Delivered' | 'Cancelled'
+export type PaymentStatus = 'Unpaid' | 'Paid' | 'COD'
+
+export interface OrderItem {
+  productId: string
+  name: string
+  image: string
+  size: string
+  color: string
+  price: number
+  quantity: number
+}
+
+export interface VietQrInfo {
+  bankCode: string
+  bankName: string
+  accountNo: string
+  accountName: string
+  amount: number
+  transferMemo: string
+  qrUrl: string
+  expiresAt: string
+}
+
+export interface Order {
+  id: string
+  code: string
+  customerName: string
+  customerEmail: string
+  customerPhone: string
+  address: string
+  city: string
+  paymentMethod: 'COD' | 'BankTransfer' | 'Card'
+  paymentStatus: PaymentStatus
+  transactionId?: string
+  deliverySlot?: string
+  giftWrap?: boolean
+  subtotal: number
+  discountAmount: number
+  shippingFee: number
+  total: number
+  promoCode?: string
+  status: OrderStatus
+  createdAt: string
+  items: OrderItem[]
+  vietQr?: VietQrInfo
+}
+
+export interface DiscountCode {
+  id: string
+  code: string
+  type: 'percent' | 'fixed'
+  value: number
+  minOrder: number
+  active: boolean
+  usedCount: number
+  description: string
+}
+
+export type UserRole = 'Admin' | 'Staff' | 'Customer'
+
+export interface UserProfile {
+  id: string
+  fullName: string
+  email: string
+  phone: string
+  address: string
+  city: string
+  role: UserRole
+  tier: 'Atelier VIP' | 'Member'
+  joinedAt: string
+  totalSpent: number
+}
+
+export interface CategoryInfo {
+  slug: CategorySlug
+  name: string
+  tagline: string
+  image: string
+}
+
+export interface AdminDashboardStats {
+  totalRevenue: number
+  orderCount: number
+  totalUnitsSold: number
+  lowStockCount: number
+  inquiryCount: number
+  monthlySeries: { month: string; revenue: number }[]
+}
