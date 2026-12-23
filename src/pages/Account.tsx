@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, LogOut, Package, PackageSearch, Shield, User } from 'lucide-react'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
@@ -14,27 +14,27 @@ const ORDER_STATUS_LABEL = {
   Cancelled: 'Đã huỷ',
 } as const
 
-const EDITORIAL_SLIDES = [
+const EDITORIAL_LOOKS = [
   {
     image: '/images/hero-smoking.jpg',
-    edition: 'Chiến dịch Thu – Đông 2026',
+    edition: 'AW26 · The Smoking',
     title: 'Phong thái',
     accent: 'vượt thời gian.',
-    caption: 'Đường cắt tinh giản, chất liệu len Biella và dịch vụ chăm sóc phom dáng trọn vẹn dành riêng cho thành viên.',
+    desc: 'Lưu danh sách thiết kế yêu thích, theo dõi đơn hàng và tận hưởng dịch vụ chỉnh sửa phom dáng miễn phí tại cửa hàng.',
   },
   {
-    image: '/images/coat-camel.jpg',
-    edition: 'Milano Cashmere Atelier',
-    title: 'Chuẩn mực',
-    accent: 'trong từng lớp vải.',
-    caption: 'Lưu danh sách thiết kế yêu thích, nhận thông báo sớm các đợt phát hành giới hạn và ưu đãi riêng.',
+    image: '/images/prod-knit.jpg',
+    edition: 'Biella Cashmere 2-Ply',
+    title: 'Tối giản,',
+    accent: 'nhưng chuẩn mực.',
+    desc: 'Chất liệu len cashmere nguyên bản và đường cắt sắc nét cho tủ đồ quý ông hiện đại.',
   },
   {
     image: '/images/blazer-black.jpg',
-    edition: 'May đo đương đại',
-    title: 'Tối giản,',
-    accent: 'nhưng đầy bản lĩnh.',
-    caption: 'Quản lý địa chỉ giao nhận, theo dõi tiến độ đơn hàng và biên lai điện tử tại một nơi duy nhất.',
+    edition: 'Sartorial Tailoring',
+    title: 'Bản lĩnh',
+    accent: 'trong từng chi tiết.',
+    desc: 'Trải nghiệm mua sắm liền mạch, lưu sẵn địa chỉ giao nhanh 2H nội thành và biên lai điện tử.',
   },
 ] as const
 
@@ -51,7 +51,7 @@ function passwordStrength(pw: string): number {
 export function Account() {
   const { currentUser, myOrders, login, register, forgotPassword, resetPassword, logout, updateProfile } = useStore()
   const [authTab, setAuthTab] = useState<'login' | 'register' | 'forgot'>('login')
-  const [slideIdx, setSlideIdx] = useState(0)
+  const [lookIdx, setLookIdx] = useState(0)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -82,23 +82,12 @@ export function Account() {
     }
   }, [currentUser])
 
-  // Gentle editorial lookbook crossfade on the auth stage
-  useEffect(() => {
-    if (currentUser) return
-    const id = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % EDITORIAL_SLIDES.length)
-    }, 6500)
-    return () => window.clearInterval(id)
-  }, [currentUser])
-
   function switchMode(next: 'login' | 'register' | 'forgot') {
     setAuthTab(next)
     setAuthError('')
     setResetStep('request')
     setResetNotice('')
     setShowPassword(false)
-    if (next === 'register') setSlideIdx(1)
-    else if (next === 'login') setSlideIdx(0)
   }
 
   async function handleAuthSubmit(e: FormEvent) {
@@ -134,174 +123,122 @@ export function Account() {
   }
 
   if (!currentUser) {
-    const slide = EDITORIAL_SLIDES[slideIdx]
+    const look = EDITORIAL_LOOKS[lookIdx]
     const pwScore = passwordStrength(password)
     const strengthColor = pwScore <= 1 ? '#b91c1c' : pwScore === 2 ? '#b49a70' : '#166534'
-    const passHolder =
-      (authTab === 'register' && fullName.trim()) ||
-      (email.includes('@') ? email.split('@')[0].replace(/[._-]+/g, ' ') : '') ||
-      'THÀNH VIÊN NOIRÉ'
 
     return (
       <section className="auth-stage">
-        {/* Cinematic Full-Bleed Crossfading Campaign Backdrop */}
-        <div className="auth-backdrop-layer" aria-hidden="true">
-          <AnimatePresence mode="sync">
-            <motion.img
-              key={slide.image}
-              src={slide.image}
-              alt=""
-              className="auth-backdrop-img"
-              initial={{ opacity: 0, scale: 1.07 }}
-              animate={{ opacity: 1, scale: 1.01 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }}
-            />
-          </AnimatePresence>
-          <div className="auth-backdrop-scrim" />
-          <div className="auth-watermark">NOIRÉ</div>
-        </div>
+        <div className="auth-frame">
+          {/* Left: Sharp, Magazine-Framed Editorial Portrait */}
+          <div className="auth-portrait">
+            <img key={look.image} src={look.image} alt={`NOIRÉ ${look.edition}`} className="auth-portrait-img" />
 
-        {/* Left Column: Editorial Headline + Live Frosted Metallic Membership Pass */}
-        <div className="auth-showcase">
-          <div className="auth-showcase-top">
-            <span className="auth-edition-tag">{slide.edition}</span>
-            <div className="auth-slide-dots" role="tablist" aria-label="Chuyển ảnh chiến dịch">
-              {EDITORIAL_SLIDES.map((s, i) => (
-                <button
-                  key={s.image}
-                  type="button"
-                  role="tab"
-                  aria-selected={slideIdx === i}
-                  aria-label={`Ảnh chiến dịch ${i + 1}`}
-                  className={`auth-slide-dot${slideIdx === i ? ' active' : ''}`}
-                  onClick={() => setSlideIdx(i)}
-                />
-              ))}
+            <div className="auth-portrait-top">
+              <span className="auth-edition-pill">{look.edition}</span>
+              <div className="auth-thumb-strip" role="tablist" aria-label="Chọn ảnh bộ sưu tập">
+                {EDITORIAL_LOOKS.map((item, idx) => (
+                  <button
+                    key={item.image}
+                    type="button"
+                    role="tab"
+                    aria-selected={lookIdx === idx}
+                    aria-label={`Xem ảnh ${item.edition}`}
+                    className={`auth-thumb-btn${lookIdx === idx ? ' active' : ''}`}
+                    onClick={() => setLookIdx(idx)}
+                  >
+                    <img src={item.image} alt="" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="auth-portrait-bottom">
+              <h1 className="auth-portrait-title">
+                {look.title}{' '}
+                <br />
+                <em>{look.accent}</em>
+              </h1>
+              <p className="auth-portrait-desc">{look.desc}</p>
+              <div className="auth-pillars">
+                <div>
+                  <strong>64 Mẫu</strong>
+                  <span>Quần áo nam</span>
+                </div>
+                <div>
+                  <strong>30 Ngày</strong>
+                  <span>Chỉnh phom miễn phí</span>
+                </div>
+                <div>
+                  <strong>2 Giờ</strong>
+                  <span>Giao nhanh nội thành</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="auth-showcase-body">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={slideIdx}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.45 }}
-                style={{ display: 'grid', gap: 14 }}
-              >
-                <h1 className="auth-hero-heading">
-                  {slide.title}
-                  <br />
-                  <em>{slide.accent}</em>
-                </h1>
-                <p style={{ margin: 0, fontSize: 14.5, color: 'rgba(245,242,236,0.82)', lineHeight: 1.7 }}>
-                  {slide.caption}
-                </p>
-              </motion.div>
-            </AnimatePresence>
-
-            {/* Live Reactive Frosted Atelier Membership Pass */}
-            <motion.div
-              className="auth-pass-card"
-              whileHover={{ y: -3 }}
-              transition={{ duration: 0.25 }}
-            >
-              <div className="auth-pass-head">
-                <span>NOIRÉ PRIVATE PASS</span>
-                <span className="auth-pass-chip" aria-hidden="true" />
-              </div>
-              <div>
-                <div style={{ fontSize: 11, letterSpacing: '0.16em', textTransform: 'uppercase', color: 'rgba(245,242,236,0.55)', marginBottom: 4 }}>
-                  Chủ thẻ thành viên
-                </div>
-                <div className="auth-pass-name">{passHolder}</div>
-              </div>
-              <div className="auth-pass-foot">
-                <span>Chỉnh phom miễn phí 30 ngày</span>
-                <span style={{ color: 'var(--champagne)', fontWeight: 600 }}>ATELIER 2026</span>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-
-        {/* Right Column: Elevated Sculpted Ivory Monolith Card */}
-        <div className="auth-form-col">
-          <motion.div
-            className="auth-monolith"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {authTab === 'forgot' ? (
-              <div>
-                <button
-                  type="button"
-                  className="auth-inline-link"
-                  onClick={() => switchMode('login')}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 14, textDecoration: 'none' }}
-                >
-                  <ArrowLeft size={14} /> Quay lại đăng nhập
-                </button>
-                <h2 className="serif" style={{ fontSize: 28, margin: '0 0 6px', fontWeight: 600 }}>Khôi phục mật khẩu</h2>
-                <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
-                  Nhập email đã đăng ký để tạo mã xác thực và đặt lại mật khẩu mới.
-                </p>
-              </div>
-            ) : (
-              <>
+          {/* Right: Crisp Architectural White Form Canvas */}
+          <div className="auth-form-col">
+            <div className="auth-form-inner">
+              {authTab === 'forgot' ? (
                 <div>
-                  <span className="eyebrow">Cổng thành viên NOIRÉ</span>
-                  <h2 className="serif" style={{ fontSize: 30, margin: '6px 0 4px', fontWeight: 600 }}>
-                    {authTab === 'login' ? 'Đăng nhập tài khoản' : 'Trở thành thành viên'}
-                  </h2>
+                  <button
+                    type="button"
+                    className="auth-inline-link"
+                    onClick={() => switchMode('login')}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 14, textDecoration: 'none' }}
+                  >
+                    <ArrowLeft size={14} /> Quay lại đăng nhập
+                  </button>
+                  <h2 className="serif" style={{ fontSize: 30, margin: '0 0 6px', fontWeight: 600 }}>Khôi phục mật khẩu</h2>
                   <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
-                    {authTab === 'login'
-                      ? 'Tiếp tục hành trình mua sắm và quản lý đơn hàng của bạn.'
-                      : 'Tạo thẻ thành viên NOIRÉ để lưu số đo và nhận ưu đãi sớm.'}
+                    Nhập email đã đăng ký để tạo mã xác thực và đặt lại mật khẩu mới.
                   </p>
                 </div>
+              ) : (
+                <>
+                  <div>
+                    <span className="eyebrow">Thành viên NOIRÉ</span>
+                    <h2 className="serif" style={{ fontSize: 32, margin: '6px 0 4px', fontWeight: 600, letterSpacing: '-0.02em' }}>
+                      {authTab === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+                    </h2>
+                    <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+                      {authTab === 'login'
+                        ? 'Chào mừng bạn quay trở lại không gian mua sắm NOIRÉ.'
+                        : 'Chỉ mất chưa đầy 1 phút để nhận đặc quyền thành viên.'}
+                    </p>
+                  </div>
 
-                <div className="auth-segment" role="tablist" aria-label="Chọn đăng nhập hoặc đăng ký">
-                  {([
-                    ['login', 'Đăng nhập'],
-                    ['register', 'Đăng ký'],
-                  ] as const).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      role="tab"
-                      aria-selected={authTab === key}
-                      className={`auth-segment-btn${authTab === key ? ' active' : ''}`}
-                      onClick={() => switchMode(key)}
-                    >
-                      {authTab === key && (
-                        <motion.span
-                          layoutId="auth-tab-pill"
-                          className="auth-segment-pill"
-                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                        />
-                      )}
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+                  <div className="auth-tabs" role="tablist" aria-label="Chọn đăng nhập hoặc đăng ký">
+                    {([
+                      ['login', 'Đăng nhập'],
+                      ['register', 'Đăng ký tài khoản'],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={authTab === key}
+                        className={`auth-tab-btn${authTab === key ? ' active' : ''}`}
+                        onClick={() => switchMode(key)}
+                      >
+                        {label}
+                        {authTab === key && (
+                          <motion.span
+                            layoutId="auth-underline"
+                            className="auth-tab-line"
+                            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
 
-            <AnimatePresence mode="wait">
-              <motion.form
-                key={`${authTab}-${resetStep}`}
-                initial={{ opacity: 0, x: 8 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -8 }}
-                transition={{ duration: 0.22 }}
-                onSubmit={(e) => void handleAuthSubmit(e)}
-                style={{ display: 'grid', gap: 2 }}
-              >
+              <form onSubmit={(e) => void handleAuthSubmit(e)} style={{ display: 'grid', gap: 2 }}>
                 {authError && (
-                  <div role="alert" style={{ padding: '11px 14px', borderRadius: 10, background: 'rgba(185,28,28,0.09)', color: '#991b1b', fontSize: 13, marginBottom: 14 }}>
+                  <div role="alert" style={{ padding: '11px 14px', borderRadius: 10, background: 'rgba(185,28,28,0.08)', color: '#991b1b', fontSize: 13, marginBottom: 14 }}>
                     {authError}
                   </div>
                 )}
@@ -437,7 +374,7 @@ export function Account() {
                   </>
                 )}
 
-                <button type="submit" className="btn-lux full" disabled={busy} style={{ marginTop: 6 }}>
+                <button type="submit" className="btn-lux full" disabled={busy} style={{ marginTop: 8 }}>
                   <span>
                     {busy
                       ? 'Đang xử lý…'
@@ -451,22 +388,22 @@ export function Account() {
                   </span>
                   {!busy && <ArrowRight size={15} />}
                 </button>
-              </motion.form>
-            </AnimatePresence>
+              </form>
 
-            <div className="auth-divider">hoặc</div>
+              <div className="auth-divider">hoặc</div>
 
-            <Link to="/track-order" className="auth-guest-card">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <PackageSearch size={19} color="#785f36" />
-                <div>
-                  <strong style={{ display: 'block', lineHeight: 1.3 }}>Tra cứu đơn khách vãng lai</strong>
-                  <span className="muted" style={{ fontSize: 12 }}>Xem trạng thái bằng mã đơn &amp; SĐT không cần đăng nhập</span>
+              <Link to="/track-order" className="auth-guest-card">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <PackageSearch size={19} color="#785f36" />
+                  <div>
+                    <strong style={{ display: 'block', lineHeight: 1.3 }}>Tra cứu đơn khách vãng lai</strong>
+                    <span className="muted" style={{ fontSize: 12 }}>Xem tiến độ bằng mã đơn &amp; SĐT không cần tài khoản</span>
+                  </div>
                 </div>
-              </div>
-              <ArrowRight size={16} color="#57544f" />
-            </Link>
-          </motion.div>
+                <ArrowRight size={16} color="#57544f" />
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
     )
