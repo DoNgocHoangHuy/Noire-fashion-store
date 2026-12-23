@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -6,9 +7,25 @@ import { useStore } from '../context/StoreContext'
 
 export function CartDrawer() {
   const { cart, products, cartOpen, setCartOpen, cartSubtotal, updateCartQty, removeFromCart } = useStore()
+  const closeBtnRef = useRef<HTMLButtonElement>(null)
   const freeShipGoal = 2000000
   const remaining = Math.max(0, freeShipGoal - cartSubtotal)
   const progress = Math.min(100, Math.round((cartSubtotal / freeShipGoal) * 100))
+
+  useEffect(() => {
+    if (!cartOpen) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeBtnRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCartOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [cartOpen, setCartOpen])
 
   return (
     <AnimatePresence>
@@ -22,23 +39,25 @@ export function CartDrawer() {
             onClick={() => setCartOpen(false)}
           />
           <motion.aside
+            role="dialog"
+            aria-modal="true"
             className="cart-drawer"
             initial={{ x: '110%' }}
             animate={{ x: 0 }}
             exit={{ x: '110%' }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             aria-label="Túi mua sắm"
           >
             <div className="drawer-head">
               <h3>Túi mua sắm ({cart.reduce((s, i) => s + i.quantity, 0)})</h3>
-              <button type="button" className="icon-action" onClick={() => setCartOpen(false)} aria-label="Đóng giỏ hàng">
+              <button ref={closeBtnRef} type="button" className="icon-action" onClick={() => setCartOpen(false)} aria-label="Đóng giỏ hàng">
                 <X size={20} />
               </button>
             </div>
 
-            <div style={{ padding: '12px 26px', background: '#EBE6DC', fontSize: 12 }}>
+            <div style={{ padding: '12px 26px', background: '#EBE6DC', fontSize: 12.5 }}>
               {remaining === 0 ? (
-                <span>Đơn hàng được <strong style={{ color: '#93784F' }}>miễn phí vận chuyển toàn quốc</strong>.</span>
+                <span>Đơn hàng được <strong style={{ color: 'var(--champagne-dark)' }}>miễn phí vận chuyển toàn quốc</strong>.</span>
               ) : (
                 <span>Mua thêm <strong>{formatVnd(remaining)}</strong> để nhận miễn phí vận chuyển.</span>
               )}
@@ -60,6 +79,7 @@ export function CartDrawer() {
                 cart.map((item) => {
                   const prod = products.find((p) => p.id === item.productId)
                   if (!prod) return null
+                  const atMax = item.quantity >= prod.stock
                   return (
                     <div className="cart-row" key={item.key}>
                       <img src={item.image || prod.images[0]} alt={prod.name} />
@@ -69,7 +89,7 @@ export function CartDrawer() {
                             to={`/product/${prod.slug}`}
                             onClick={() => setCartOpen(false)}
                             className="serif"
-                            style={{ fontSize: 18, fontWeight: 600, lineHeight: 1.2 }}
+                            style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.25 }}
                           >
                             {prod.name}
                           </Link>
@@ -82,16 +102,22 @@ export function CartDrawer() {
                             <Trash2 size={15} />
                           </button>
                         </div>
-                        <div className="muted" style={{ fontSize: 12 }}>
+                        <div className="muted" style={{ fontSize: 12.5 }}>
                           Màu: {item.color} · Cỡ: {item.size}
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 8 }}>
                           <div className="qty-box">
-                            <button type="button" onClick={() => updateCartQty(item.key, item.quantity - 1)} aria-label="Giảm">
+                            <button type="button" onClick={() => updateCartQty(item.key, item.quantity - 1)} aria-label="Giảm số lượng">
                               <Minus size={12} />
                             </button>
                             <span className="num">{item.quantity}</span>
-                            <button type="button" onClick={() => updateCartQty(item.key, item.quantity + 1)} aria-label="Tăng">
+                            <button
+                              type="button"
+                              disabled={atMax}
+                              onClick={() => updateCartQty(item.key, item.quantity + 1)}
+                              aria-label="Tăng số lượng"
+                              title={atMax ? `Tối đa ${prod.stock} sản phẩm trong kho` : undefined}
+                            >
                               <Plus size={12} />
                             </button>
                           </div>

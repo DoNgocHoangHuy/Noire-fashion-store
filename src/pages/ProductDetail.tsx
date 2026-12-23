@@ -13,15 +13,19 @@ export function ProductDetail() {
 
   const cached = products.find((p) => p.slug === slug) ?? null
   const [product, setProduct] = useState<Product | null>(cached)
+  const [loading, setLoading] = useState(!cached)
+  const [notFound, setNotFound] = useState(false)
   const [selectedColorIdx, setSelectedColorIdx] = useState(0)
   const [activeThumbIdx, setActiveThumbIdx] = useState(0)
-  const [selectedSize, setSelectedSize] = useState('M')
+  const [selectedSize, setSelectedSize] = useState(cached?.sizes[0] ?? 'M')
   const [openAcc, setOpenAcc] = useState<'material' | 'care' | 'shipping'>('material')
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false)
 
   useEffect(() => {
     if (!slug) return
     let active = true
+    setNotFound(false)
+    setLoading(true)
     apiRequest<Product>(`/api/products/${slug}`)
       .then((data) => {
         if (!active) return
@@ -29,42 +33,86 @@ export function ProductDetail() {
         setSelectedColorIdx(0)
         setActiveThumbIdx(0)
         setSelectedSize(data.sizes[0] ?? 'M')
+        document.title = `${data.name} | NOIRÉ Men's Atelier`
       })
       .catch(() => {
-        if (active && cached) setProduct(cached)
+        if (!active) return
+        setProduct(null)
+        setNotFound(true)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
       })
     window.scrollTo({ top: 0, behavior: 'smooth' })
     return () => { active = false }
   }, [slug])
 
-  if (!product) {
+  useEffect(() => {
+    if (!sizeGuideOpen) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSizeGuideOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [sizeGuideOpen])
+
+  if (notFound) {
     return (
-      <div className="page-offset container" style={{ padding: '140px 40px', textAlign: 'center' }}>
-        <p className="muted">Đang tải thông tin thiết kế từ NOIRÉ Atelier…</p>
+      <div className="page-offset container" style={{ padding: '120px 24px', textAlign: 'center' }}>
+        <div className="panel-box" style={{ maxWidth: 520, margin: '0 auto', padding: '48px 32px' }}>
+          <span className="eyebrow">404 · Không tìm thấy sản phẩm</span>
+          <h1 className="serif" style={{ fontSize: 34, margin: '10px 0 12px' }}>Thiết kế không tồn tại</h1>
+          <p className="muted" style={{ marginBottom: 24 }}>
+            Sản phẩm bạn tìm có thể đã ngừng kinh doanh hoặc đường dẫn không chính xác.
+          </p>
+          <Link to="/shop" className="btn-lux">Quay lại cửa hàng</Link>
+        </div>
       </div>
     )
   }
+
+  if (loading && !product) {
+    return (
+      <div className="page-offset container" style={{ padding: '140px 24px', textAlign: 'center' }}>
+        <p className="muted">Đang tải thông tin sản phẩm…</p>
+      </div>
+    )
+  }
+
+  if (!product) return null
 
   const activeVariant = product.colors[selectedColorIdx] ?? product.colors[0]
   const activeGallery = activeVariant?.gallery?.length ? activeVariant.gallery : [activeVariant?.image ?? product.images[0]]
   const mainImage = activeGallery[activeThumbIdx] ?? activeGallery[0]
   const isWished = wishlist.includes(product.id)
+  const isPants = product.category === 'shorts' || product.category === 'trousers'
+  const isSuit = product.category === 'suits'
 
   function handleSelectColor(idx: number) {
     setSelectedColorIdx(idx)
     setActiveThumbIdx(0)
   }
 
+  function handleAddCurrent() {
+    if (!product) return
+    addToCart(product.id, selectedSize, activeVariant?.name ?? 'Mặc định', activeVariant?.image ?? product.images[0], 1)
+  }
+
   const related = products.filter((p) => p.id !== product.id && p.category === product.category).slice(0, 4)
   const fallbackRelated = related.length >= 2 ? related : products.filter((p) => p.id !== product.id).slice(0, 4)
 
   return (
-    <div className="page-offset" style={{ paddingBottom: 92 }}>
+    <div className="page-offset page-detail-pad" style={{ paddingBottom: 92 }}>
       <div className="container">
-        <div style={{ padding: '20px 0 30px', fontSize: 12, color: 'var(--stone)', letterSpacing: '0.06em' }}>
+        <nav aria-label="Đường dẫn" style={{ padding: '16px 0 24px', fontSize: 13, color: 'var(--stone)' }}>
           <Link to="/">Trang chủ</Link> &nbsp;/&nbsp; <Link to="/shop">Cửa hàng</Link> &nbsp;/&nbsp;{' '}
           <span style={{ color: 'var(--charcoal)' }}>{product.name}</span>
-        </div>
+        </nav>
 
         <div className="detail-grid">
           <div>
@@ -74,10 +122,10 @@ export function ProductDetail() {
                   key={mainImage}
                   src={mainImage}
                   alt={`${product.name} — ${activeVariant?.name ?? ''}`}
-                  initial={{ opacity: 0.25, scale: 1.02 }}
-                  animate={{ opacity: 1, scale: 1 }}
+                  initial={{ opacity: 0.25 }}
+                  animate={{ opacity: 1 }}
                   exit={{ opacity: 0.25 }}
-                  transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                  transition={{ duration: 0.28 }}
                 />
               </AnimatePresence>
               {activeVariant && (
@@ -114,7 +162,7 @@ export function ProductDetail() {
 
           <div className="detail-sticky">
             <div>
-              <span className="eyebrow">{product.categoryLabel} · SKU {product.sku}</span>
+              <span className="eyebrow">{product.categoryLabel} · {product.sku}</span>
               <h1 className="detail-title" style={{ marginTop: 8 }}>{product.name}</h1>
               <div className="muted" style={{ fontSize: 14, marginTop: 6 }}>{product.subtitle}</div>
             </div>
@@ -126,9 +174,8 @@ export function ProductDetail() {
               )}
             </div>
 
-            <p style={{ margin: 0, color: 'var(--stone)', lineHeight: 1.8 }}>{product.description}</p>
+            <p style={{ margin: 0, color: 'var(--stone)', lineHeight: 1.75 }}>{product.description}</p>
 
-            {/* True Color-Switching Swatches */}
             <div>
               <div className="eyebrow" style={{ color: 'var(--charcoal)', marginBottom: 12 }}>
                 Màu sắc: <span style={{ color: 'var(--champagne-dark)' }}>{activeVariant?.name}</span>
@@ -148,7 +195,6 @@ export function ProductDetail() {
               </div>
             </div>
 
-            {/* Size Selector */}
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                 <span className="eyebrow" style={{ color: 'var(--charcoal)' }}>
@@ -164,7 +210,7 @@ export function ProductDetail() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 6,
-                    fontSize: 12.5,
+                    fontSize: 13,
                     color: 'var(--champagne-dark)',
                     textDecoration: 'underline',
                   }}
@@ -186,25 +232,12 @@ export function ProductDetail() {
               </div>
             </div>
 
-            <div style={{ fontSize: 12.5, color: product.stock > 5 ? '#166534' : '#991b1b', fontWeight: 500 }}>
-              {product.stock > 0 ? `Sẵn sàng giao từ Atelier (${product.stock} sản phẩm trong kho)` : 'Tạm hết hàng'}
+            <div style={{ fontSize: 13, color: product.stock > 5 ? '#166534' : '#991b1b', fontWeight: 500 }}>
+              {product.stock > 0 ? `Còn ${product.stock} sản phẩm sẵn sàng giao hàng` : 'Tạm hết hàng'}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 12 }}>
-              <button
-                type="button"
-                className="btn-lux full"
-                disabled={product.stock === 0}
-                onClick={() =>
-                  addToCart(
-                    product.id,
-                    selectedSize,
-                    activeVariant?.name ?? 'Mặc định',
-                    activeVariant?.image ?? product.images[0],
-                    1,
-                  )
-                }
-              >
+              <button type="button" className="btn-lux full" disabled={product.stock === 0} onClick={handleAddCurrent}>
                 <ShoppingBag size={16} /> Thêm vào giỏ hàng
               </button>
               <button
@@ -220,10 +253,10 @@ export function ProductDetail() {
 
             <div className="detail-trust-row">
               <span className="detail-trust-item">
-                <Truck size={16} color="#B49A70" /> Miễn phí vận chuyển toàn quốc
+                <Truck size={16} color="#785f36" /> Miễn phí giao hàng đơn từ 2 triệu
               </span>
               <span className="detail-trust-item">
-                <ShieldCheck size={16} color="#B49A70" /> Chỉnh sửa phom dáng miễn phí 30 ngày
+                <ShieldCheck size={16} color="#785f36" /> Đổi size &amp; chỉnh phom 30 ngày
               </span>
             </div>
 
@@ -255,7 +288,7 @@ export function ProductDetail() {
                 </button>
                 {openAcc === 'shipping' && (
                   <div className="accordion-body">
-                    Giao nhanh 2h nội thành TP.HCM &amp; Hà Nội trong hộp cứng chữ ký NOIRÉ kèm túi vải chống bụi. Đổi size tận nhà trong 30 ngày.
+                    Giao nhanh 2h nội thành TP.HCM &amp; Hà Nội trong hộp cứng kèm túi vải bảo quản. Hỗ trợ đổi size trong 30 ngày.
                   </div>
                 )}
               </div>
@@ -263,12 +296,9 @@ export function ProductDetail() {
           </div>
         </div>
 
-        <section style={{ marginTop: 92 }}>
+        <section style={{ marginTop: 84 }}>
           <div className="section-head">
-            <div>
-              <span className="eyebrow">You May Also Like</span>
-              <h2 className="section-title">Thiết kế tương đồng</h2>
-            </div>
+            <h2 className="section-title">Thiết kế tương đồng</h2>
           </div>
           <div className="product-grid">
             {fallbackRelated.map((p, i) => (
@@ -278,30 +308,58 @@ export function ProductDetail() {
         </section>
       </div>
 
+      {/* Mobile Sticky Add-to-Cart Bar */}
+      <div className="mobile-sticky-atc">
+        <div>
+          <div style={{ fontSize: 12, color: 'var(--stone)' }}>Cỡ {selectedSize} · {activeVariant?.name}</div>
+          <strong className="num" style={{ fontSize: 16 }}>{formatVnd(product.price)}</strong>
+        </div>
+        <button type="button" className="btn-lux sm" disabled={product.stock === 0} onClick={handleAddCurrent}>
+          <ShoppingBag size={14} /> Thêm vào giỏ
+        </button>
+      </div>
+
       {sizeGuideOpen && (
         <div className="drawer-backdrop modal-center" onClick={() => setSizeGuideOpen(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-label="Bảng quy đổi kích cỡ" className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
               <div>
-                <span className="eyebrow">Atelier Fitting Guide</span>
-                <h3 className="serif" style={{ fontSize: 28, margin: '4px 0 0' }}>Bảng quy đổi kích cỡ nam</h3>
+                <span className="eyebrow">Hướng dẫn chọn cỡ</span>
+                <h3 className="serif" style={{ fontSize: 26, margin: '4px 0 0' }}>
+                  {isPants ? 'Bảng size Quần nam (29 – 34)' : isSuit ? 'Bảng size Suit & Vest (EU 46 – 52)' : 'Bảng size Áo nam (S – XL)'}
+                </h3>
               </div>
-              <button type="button" className="icon-action" onClick={() => setSizeGuideOpen(false)}>
+              <button type="button" className="icon-action" onClick={() => setSizeGuideOpen(false)} aria-label="Đóng bảng size">
                 <X size={20} />
               </button>
             </div>
             <div className="table-card">
-              <table className="lux-table">
-                <thead>
-                  <tr><th>Cỡ</th><th>Chiều cao</th><th>Cân nặng</th><th>Vòng ngực</th></tr>
-                </thead>
-                <tbody>
-                  <tr><td><strong>S (46)</strong></td><td>1m65 – 1m72</td><td>58 – 66 kg</td><td>92 – 96 cm</td></tr>
-                  <tr><td><strong>M (48)</strong></td><td>1m70 – 1m77</td><td>66 – 74 kg</td><td>96 – 101 cm</td></tr>
-                  <tr><td><strong>L (50)</strong></td><td>1m75 – 1m82</td><td>74 – 82 kg</td><td>101 – 106 cm</td></tr>
-                  <tr><td><strong>XL (52)</strong></td><td>1m80 – 1m88</td><td>82 – 92 kg</td><td>106 – 112 cm</td></tr>
-                </tbody>
-              </table>
+              {isPants ? (
+                <table className="lux-table">
+                  <thead>
+                    <tr><th>Size</th><th>Vòng eo (cm)</th><th>Cân nặng</th><th>Chiều cao</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><strong>29</strong></td><td>74 – 77</td><td>56 – 63 kg</td><td>1m64 – 1m72</td></tr>
+                    <tr><td><strong>30</strong></td><td>77 – 80</td><td>63 – 69 kg</td><td>1m68 – 1m75</td></tr>
+                    <tr><td><strong>31</strong></td><td>80 – 83</td><td>69 – 74 kg</td><td>1m70 – 1m78</td></tr>
+                    <tr><td><strong>32</strong></td><td>83 – 86</td><td>74 – 80 kg</td><td>1m74 – 1m82</td></tr>
+                    <tr><td><strong>34</strong></td><td>88 – 92</td><td>82 – 90 kg</td><td>1m78 – 1m88</td></tr>
+                  </tbody>
+                </table>
+              ) : (
+                <table className="lux-table">
+                  <thead>
+                    <tr><th>{isSuit ? 'Cỡ EU' : 'Cỡ'}</th><th>Chiều cao</th><th>Cân nặng</th><th>Vòng ngực</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><strong>{isSuit ? '46' : 'S'}</strong></td><td>1m65 – 1m72</td><td>58 – 66 kg</td><td>92 – 96 cm</td></tr>
+                    <tr><td><strong>{isSuit ? '48' : 'M'}</strong></td><td>1m70 – 1m77</td><td>66 – 74 kg</td><td>96 – 101 cm</td></tr>
+                    <tr><td><strong>{isSuit ? '50' : 'L'}</strong></td><td>1m75 – 1m82</td><td>74 – 82 kg</td><td>101 – 106 cm</td></tr>
+                    <tr><td><strong>{isSuit ? '52' : 'XL'}</strong></td><td>1m80 – 1m88</td><td>82 – 92 kg</td><td>106 – 112 cm</td></tr>
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         </div>

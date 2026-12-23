@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Minus, Plus, Tag, Trash2 } from 'lucide-react'
 import { formatVnd } from '../api'
@@ -11,10 +11,37 @@ export function Cart() {
   const [discountAmount, setDiscountAmount] = useState(0)
   const [promoError, setPromoError] = useState('')
 
+  // Re-validate applied promo automatically whenever cartSubtotal changes!
+  useEffect(() => {
+    if (!appliedCode) return
+    let active = true
+    validateDiscount(appliedCode, cartSubtotal)
+      .then((res) => {
+        if (!active) return
+        if (res.error) {
+          setPromoError(res.error)
+          setDiscountAmount(0)
+        } else {
+          setPromoError('')
+          setDiscountAmount(res.amount)
+        }
+      })
+      .catch(() => {
+        if (active) setDiscountAmount(0)
+      })
+    return () => { active = false }
+  }, [appliedCode, cartSubtotal, validateDiscount])
+
   const shippingFee = cartSubtotal >= 2000000 || cartSubtotal === 0 ? 0 : 45000
   const grandTotal = Math.max(0, cartSubtotal - discountAmount + shippingFee)
 
   async function applyPromo() {
+    if (!promoInput.trim()) {
+      setAppliedCode('')
+      setDiscountAmount(0)
+      setPromoError('')
+      return
+    }
     try {
       const res = await validateDiscount(promoInput, cartSubtotal)
       if (res.error) {
@@ -35,7 +62,7 @@ export function Cart() {
     <div className="page-offset" style={{ paddingBottom: 88 }}>
       <div className="container">
         <div className="sub-hero">
-          <span className="eyebrow">Shopping Bag</span>
+          <span className="eyebrow">Túi mua sắm</span>
           <h1>Giỏ hàng của bạn</h1>
         </div>
 
@@ -50,6 +77,7 @@ export function Cart() {
               {cart.map((item) => {
                 const prod = products.find((p) => p.id === item.productId)
                 if (!prod) return null
+                const atMax = item.quantity >= prod.stock
                 return (
                   <div className="cart-row" key={item.key} style={{ gridTemplateColumns: '100px 1fr' }}>
                     <img src={item.image || prod.images[0]} alt={prod.name} style={{ width: 100, height: 128 }} />
@@ -57,7 +85,7 @@ export function Cart() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                         <div>
                           <div className="eyebrow" style={{ color: 'var(--stone)' }}>{prod.categoryLabel}</div>
-                          <Link to={`/product/${prod.slug}`} className="serif" style={{ fontSize: 22, fontWeight: 600 }}>
+                          <Link to={`/product/${prod.slug}`} className="serif" style={{ fontSize: 20, fontWeight: 600 }}>
                             {prod.name}
                           </Link>
                         </div>
@@ -65,6 +93,7 @@ export function Cart() {
                           type="button"
                           onClick={() => removeFromCart(item.key)}
                           style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--stone)' }}
+                          aria-label={`Xoá ${prod.name}`}
                         >
                           <Trash2 size={16} />
                         </button>
@@ -74,9 +103,13 @@ export function Cart() {
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 12 }}>
                         <div className="qty-box">
-                          <button type="button" onClick={() => updateCartQty(item.key, item.quantity - 1)}><Minus size={13} /></button>
+                          <button type="button" onClick={() => updateCartQty(item.key, item.quantity - 1)} aria-label="Giảm số lượng">
+                            <Minus size={13} />
+                          </button>
                           <span className="num">{item.quantity}</span>
-                          <button type="button" onClick={() => updateCartQty(item.key, item.quantity + 1)}><Plus size={13} /></button>
+                          <button type="button" disabled={atMax} onClick={() => updateCartQty(item.key, item.quantity + 1)} aria-label="Tăng số lượng">
+                            <Plus size={13} />
+                          </button>
                         </div>
                         <strong className="num" style={{ fontSize: 16 }}>{formatVnd(prod.price * item.quantity)}</strong>
                       </div>
@@ -87,25 +120,26 @@ export function Cart() {
             </div>
 
             <div className="panel-box" style={{ display: 'grid', gap: 18 }}>
-              <h3 className="serif" style={{ fontSize: 26, margin: 0 }}>Tóm tắt đơn hàng</h3>
+              <h3 className="serif" style={{ fontSize: 24, margin: 0 }}>Tóm tắt đơn hàng</h3>
 
               <div>
-                <div className="eyebrow" style={{ color: 'var(--stone)', marginBottom: 8 }}>
-                  Mã ưu đãi (Thử: NOIRE10, ATELIER500)
-                </div>
+                <label htmlFor="cart-promo-input" className="eyebrow" style={{ display: 'block', color: 'var(--stone)', marginBottom: 8 }}>
+                  Mã ưu đãi (NOIRE10, ATELIER500, VIP20)
+                </label>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
+                    id="cart-promo-input"
                     placeholder="Nhập mã giảm giá..."
                     value={promoInput}
                     onChange={(e) => setPromoInput(e.target.value)}
-                    style={{ flex: 1, height: 42, padding: '0 14px', borderRadius: 10, border: '1px solid var(--line-strong)', background: 'var(--ivory-soft)' }}
+                    style={{ flex: 1, height: 42, padding: '0 14px', borderRadius: 8, border: '1px solid var(--line-strong)', background: 'var(--ivory-soft)' }}
                   />
                   <button type="button" className="btn-lux sm" onClick={() => void applyPromo()}>
                     <Tag size={13} /> Áp dụng
                   </button>
                 </div>
-                {promoError && <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 6 }}>{promoError}</div>}
-                {appliedCode && <div style={{ fontSize: 12, color: '#166534', marginTop: 6 }}>Đã áp dụng mã {appliedCode}.</div>}
+                {promoError && <div style={{ fontSize: 13, color: '#991b1b', marginTop: 6 }}>{promoError}</div>}
+                {appliedCode && !promoError && <div style={{ fontSize: 13, color: '#166534', marginTop: 6 }}>Đã áp dụng mã {appliedCode}.</div>}
               </div>
 
               <div style={{ display: 'grid', gap: 10, paddingTop: 12, borderTop: '1px solid var(--line)', fontSize: 14 }}>
@@ -129,7 +163,7 @@ export function Cart() {
                 </div>
               </div>
 
-              <Link to={appliedCode ? `/checkout?promo=${appliedCode}` : '/checkout'} className="btn-lux full">
+              <Link to={appliedCode && !promoError ? `/checkout?promo=${appliedCode}` : '/checkout'} className="btn-lux full">
                 Tiến hành thanh toán <ArrowRight size={15} />
               </Link>
             </div>

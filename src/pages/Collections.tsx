@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ShoppingBag } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { formatVnd } from '../api'
 import { ProductCard } from '../components/ProductCard'
@@ -40,7 +40,7 @@ const CAPSULES = [
 ] as const
 
 export function Collections() {
-  const { products, addToCart } = useStore()
+  const { products } = useStore()
   const [activeCapsuleId, setActiveCapsuleId] = useState<(typeof CAPSULES)[number]['id']>('evening')
 
   const capsule = CAPSULES.find((c) => c.id === activeCapsuleId) ?? CAPSULES[0]
@@ -105,19 +105,15 @@ export function Collections() {
                     <div key={p.id} className="look-item">
                       <img src={v?.image ?? p.images[0]} alt={p.name} />
                       <div>
-                        <div className="eyebrow" style={{ fontSize: 10 }}>{p.categoryLabel}</div>
+                        <div className="eyebrow" style={{ fontSize: 12 }}>{p.categoryLabel}</div>
                         <Link to={`/product/${p.slug}`} className="serif" style={{ fontSize: 18, fontWeight: 600, display: 'block', marginTop: 2 }}>
                           {p.name}
                         </Link>
                         <div className="num" style={{ fontSize: 14, fontWeight: 600, marginTop: 4 }}>{formatVnd(p.price)}</div>
                       </div>
-                      <button
-                        type="button"
-                        className="btn-lux sm"
-                        onClick={() => addToCart(p.id, 'M', v?.name ?? 'Mặc định', v?.image ?? p.images[0], 1)}
-                      >
-                        <ShoppingBag size={13} /> Thêm
-                      </button>
+                      <Link to={`/product/${p.slug}`} className="btn-lux sm">
+                        Chọn size
+                      </Link>
                     </div>
                   )
                 })}

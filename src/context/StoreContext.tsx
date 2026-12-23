@@ -38,7 +38,8 @@ interface StoreContextValue {
 
   login: (email: string, password: string) => Promise<UserProfile>
   register: (payload: { fullName: string; email: string; phone: string; password: string }) => Promise<UserProfile>
-  forgotPassword: (email: string) => Promise<string>
+  forgotPassword: (email: string) => Promise<{ message: string; demoResetCode?: string }>
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<string>
   logout: () => void
   updateProfile: (patch: Partial<Pick<UserProfile, 'fullName' | 'phone' | 'address' | 'city'>>) => Promise<void>
 
@@ -55,7 +56,7 @@ interface StoreContextValue {
     giftWrap?: boolean
     cardLast4?: string
   }) => Promise<Order>
-  verifyOrderPayment: (orderId: string) => Promise<Order>
+  verifyOrderPayment: (orderId: string, paymentToken?: string) => Promise<Order>
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null)
@@ -91,7 +92,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }])
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id))
-    }, 3400)
+    }, 3600)
   }, [])
 
   const reloadCatalog = useCallback(async () => {
@@ -136,7 +137,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Bootstrap real catalog + JWT session from SQLite backend
   useEffect(() => {
     void reloadCatalog()
     if (getToken()) {
@@ -156,7 +156,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   function addToCart(productId: string, size: string, color: string, image: string, quantity = 1) {
     const prod = products.find((p) => p.id === productId)
     if (!prod) return
+    if (prod.stock <= 0) {
+      notify(`"${prod.name}" hiện tạm hết hàng.`, 'error')
+      return
+    }
     const key = `${productId}__${size}__${color}`
+    const totalForProd = cart.filter((i) => i.productId === productId).reduce((s, i) => s + i.quantity, 0)
+    if (totalForProd + quantity > prod.stock) {
+      notify(`"${prod.name}" chỉ còn ${prod.stock} sản phẩm trong kho.`, 'error')
+      return
+    }
     setCart((prev) => {
       const existing = prev.find((i) => i.key === key)
       if (existing) {
@@ -171,6 +180,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   function updateCartQty(key: string, quantity: number) {
     if (quantity <= 0) {
       setCart((prev) => prev.filter((i) => i.key !== key))
+      return
+    }
+    const target = cart.find((i) => i.key === key)
+    if (!target) return
+    const prod = products.find((p) => p.id === target.productId)
+    if (prod && quantity > prod.stock) {
+      notify(`"${prod.name}" chỉ còn tối đa ${prod.stock} sản phẩm trong kho.`, 'error')
       return
     }
     setCart((prev) => prev.map((i) => (i.key === key ? { ...i, quantity } : i)))
@@ -199,7 +215,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const res = await apiRequest<{ wished: boolean }>(`/api/wishlist/${productId}`, { method: 'POST' })
       setWishlist((prev) => (res.wished ? [productId, ...prev.filter((id) => id !== productId)] : prev.filter((id) => id !== productId)))
       const prod = products.find((p) => p.id === productId)
-      notify(res.wished ? `Đã lưu "${prod?.name ?? ''}" vào danh sách yêu thích.` : `Đã bỏ khỏi danh sách yêu thích.`, res.wished ? 'gold' : 'default')
+      notify(res.wished ? `Đã lưu "${prod?.name ?? ''}" vào danh sách yêu thích.` : 'Đã bỏ khỏi danh sách yêu thích.', res.wished ? 'gold' : 'default')
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Lỗi cập nhật yêu thích.', 'error')
     }
@@ -231,10 +247,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return res.user
   }
 
-  async function forgotPassword(email: string): Promise<string> {
-    const res = await apiRequest<{ message: string }>('/api/auth/forgot-password', {
+  async function forgotPassword(email: string): Promise<{ message: string; demoResetCode?: string }> {
+    const res = await apiRequest<{ message: string; demoResetCode?: string }>('/api/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email }),
+    })
+    notify(res.message, 'gold')
+    return res
+  }
+
+  async function resetPassword(email: string, code: string, newPassword: string): Promise<string> {
+    const res = await apiRequest<{ message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, newPassword }),
     })
     notify(res.message, 'gold')
     return res.message
@@ -254,15 +279,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify(patch),
     })
     setCurrentUser(res.user)
-    notify('Đã lưu thông tin hồ sơ vào hệ thống.', 'gold')
+    notify('Đã lưu thông tin hồ sơ.', 'gold')
   }
 
-  async function validateDiscount(code: string, subtotal: number) {
+  const validateDiscount = useCallback(async (code: string, subtotal: number) => {
     return apiRequest<{ discount: DiscountCode | null; amount: number; error?: string }>('/api/discounts/validate', {
       method: 'POST',
       body: JSON.stringify({ code, subtotal }),
     })
-  }
+  }, [])
 
   async function placeOrder(input: {
     customerName: string
@@ -287,17 +312,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await Promise.all([reloadCatalog(), reloadMyOrders()])
     notify(
       input.paymentMethod === 'BankTransfer'
-        ? `Đã tạo đơn ${order.code}. Vui lòng quét mã VietQR để hoàn tất thanh toán.`
+        ? `Đã tạo đơn ${order.code}. Vui lòng hoàn tất bước thanh toán QR.`
         : `Đặt hàng thành công! Mã đơn ${order.code}.`,
       'gold',
     )
     return order
   }
 
-  async function verifyOrderPayment(orderId: string): Promise<Order> {
-    const updated = await apiRequest<Order>(`/api/orders/${orderId}/verify-payment`, { method: 'POST' })
+  async function verifyOrderPayment(orderId: string, paymentToken?: string): Promise<Order> {
+    const updated = await apiRequest<Order>(`/api/orders/${orderId}/verify-payment`, {
+      method: 'POST',
+      body: JSON.stringify({ paymentToken }),
+    })
     await reloadMyOrders()
-    notify(`Thanh toán VietQR thành công! Mã giao dịch ${updated.transactionId ?? ''}.`, 'gold')
+    notify(`Xác nhận thanh toán thành công! Mã giao dịch ${updated.transactionId ?? ''}.`, 'gold')
     return updated
   }
 
@@ -329,6 +357,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         login,
         register,
         forgotPassword,
+        resetPassword,
         logout,
         updateProfile,
         validateDiscount,

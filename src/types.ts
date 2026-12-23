@@ -64,6 +64,7 @@ export interface VietQrInfo {
   transferMemo: string
   qrUrl: string
   expiresAt: string
+  isSandbox: boolean
 }
 
 export interface Order {
@@ -77,6 +78,7 @@ export interface Order {
   paymentMethod: 'COD' | 'BankTransfer' | 'Card'
   paymentStatus: PaymentStatus
   transactionId?: string
+  paymentToken?: string
   deliverySlot?: string
   giftWrap?: boolean
   subtotal: number
@@ -121,6 +123,17 @@ export interface CategoryInfo {
   name: string
   tagline: string
   image: string
+}
+
+export interface ContactInquiry {
+  id: string
+  name: string
+  email: string
+  phone: string
+  topic: string
+  message: string
+  status: 'New' | 'Replied'
+  createdAt: string
 }
 
 export interface AdminDashboardStats {

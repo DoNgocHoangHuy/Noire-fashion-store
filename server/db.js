@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,6 +8,30 @@ import bcrypt from 'bcryptjs'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const dataDir = path.join(__dirname, 'data')
 fs.mkdirSync(dataDir, { recursive: true })
+
+export function getJwtSecret() {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
+    return process.env.JWT_SECRET.trim()
+  }
+  const secretPath = path.join(dataDir, '.jwt_secret')
+  if (fs.existsSync(secretPath)) {
+    const existing = fs.readFileSync(secretPath, 'utf8').trim()
+    if (existing.length >= 32) return existing
+  }
+  const generated = crypto.randomBytes(48).toString('hex')
+  fs.writeFileSync(secretPath, generated, { mode: 0o600 })
+  return generated
+}
+
+export function normalizeVi(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 export const dbPath = path.join(dataDir, 'noire.db')
 export const db = new DatabaseSync(dbPath)
@@ -149,12 +174,16 @@ db.exec(`
   );
 `)
 
-// Ensure new payment columns exist on older DB files
+// Ensure new payment & inquiry columns exist on older DB files
 const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name)
 if (!orderCols.includes('payment_status')) db.exec("ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'COD'")
 if (!orderCols.includes('transaction_id')) db.exec('ALTER TABLE orders ADD COLUMN transaction_id TEXT')
 if (!orderCols.includes('delivery_slot')) db.exec("ALTER TABLE orders ADD COLUMN delivery_slot TEXT DEFAULT 'Sáng (08:30 – 12:00)'")
 if (!orderCols.includes('gift_wrap')) db.exec('ALTER TABLE orders ADD COLUMN gift_wrap INTEGER NOT NULL DEFAULT 0')
+if (!orderCols.includes('payment_token')) db.exec('ALTER TABLE orders ADD COLUMN payment_token TEXT')
+
+const inqCols = db.prepare('PRAGMA table_info(contact_inquiries)').all().map((c) => c.name)
+if (!inqCols.includes('status')) db.exec("ALTER TABLE contact_inquiries ADD COLUMN status TEXT NOT NULL DEFAULT 'New'")
 
 function buildCatalog64() {
   // Helper to construct rich, distinct products per category with color-accurate verified images
@@ -286,7 +315,12 @@ function buildCatalog64() {
     category: item.cat,
     price: item.price,
     compareAtPrice: item.cmp ?? null,
-    sizes: ['S', 'M', 'L', 'XL'],
+    sizes:
+      item.cat === 'shorts' || item.cat === 'trousers'
+        ? ['29', '30', '31', '32', '34']
+        : item.cat === 'suits'
+          ? ['46', '48', '50', '52']
+          : ['S', 'M', 'L', 'XL'],
     material: item.mat,
     origin: 'Chế tác thủ công tại NOIRÉ Men’s Atelier — Vải nhập khẩu Ý',
     care: 'Giặt khô hoặc giặt nhẹ theo nhãn chất liệu. Ủi hơi nước nhiệt độ thấp.',
@@ -321,7 +355,7 @@ function syncV3Catalog() {
       ['short-sleeve', 'Áo tay ngắn', 'Polo dệt kim, Supima & sơ mi Cuban', '/images/ss-white.jpg', 1],
       ['long-sleeve', 'Áo tay dài', 'Sơ mi Giza 87 & len Cashmere 2-ply', '/images/prod-knit.jpg', 2],
       ['outerwear', 'Áo khoác', 'Măng tô Cashmere, Trench & Parka', '/images/coat-camel.jpg', 3],
-      ['shorts', 'Quần đùi', 'Quần đùi tây xếp ly, Gurkha & Linen', '/images/shorts-cream.jpg', 4],
+      ['shorts', 'Quần đùi', 'Quần đùi tây xếp ly, Gurkha & Linen', '/images/shorts-khaki.jpg', 4],
       ['trousers', 'Quần dài', 'Quần âu cạp cao, Chino & Selvedge', '/images/trousers-black.jpg', 5],
       ['suits', 'Suit & Vest', 'Tuxedo Le Smoking, 3 mảnh & Blazer Ý', '/images/hero-smoking.jpg', 6],
     ]
@@ -412,15 +446,96 @@ function syncV3Catalog() {
 
 syncV3Catalog()
 
-export function buildVietQr(orderCode, amount) {
-  const bankCode = 'MB'
-  const bankName = 'MB Bank (Ngân hàng Quân Đội)'
-  const accountNo = '0909888999'
-  const accountName = 'NOIRE MENS ATELIER'
+function syncV4AuditFixes() {
+  const migrated = db.prepare("SELECT 1 FROM meta_migrations WHERE key = 'catalog_v4_audit_fixes'").get()
+  if (migrated) return
+  const now = new Date().toISOString()
+  db.exec('BEGIN')
+  try {
+    // 1. Replace tie/belt image on shorts category with actual chino/shorts editorial image
+    db.prepare("UPDATE categories SET image = '/images/shorts-khaki.jpg' WHERE slug = 'shorts'").run()
+    // 2. Replace shorts-cream.jpg (tie/belt photo) across product variants with shorts-khaki.jpg
+    db.prepare("UPDATE product_variants SET image_url = '/images/shorts-khaki.jpg' WHERE image_url = '/images/shorts-cream.jpg'").run()
+    db.prepare("UPDATE product_variants SET hover_image_url = '/images/shorts-khaki.jpg' WHERE hover_image_url = '/images/shorts-cream.jpg'").run()
+    const creamVars = db.prepare("SELECT id, gallery_json FROM product_variants WHERE gallery_json LIKE '%shorts-cream.jpg%'").all()
+    const updGal = db.prepare('UPDATE product_variants SET gallery_json = ? WHERE id = ?')
+    for (const v of creamVars) {
+      updGal.run(v.gallery_json.replaceAll('/images/shorts-cream.jpg', '/images/shorts-khaki.jpg'), v.id)
+    }
+    // 3. Assign realistic sizes per category: 29–34 for shorts & trousers, 46–52 for suits
+    db.prepare("UPDATE products SET sizes_json = ? WHERE category IN ('shorts', 'trousers')").run(JSON.stringify(['29', '30', '31', '32', '34']))
+    db.prepare("UPDATE products SET sizes_json = ? WHERE category = 'suits'").run(JSON.stringify(['46', '48', '50', '52']))
+
+    db.prepare("INSERT INTO meta_migrations (key, applied_at) VALUES ('catalog_v4_audit_fixes', ?)").run(now)
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+syncV4AuditFixes()
+
+function buildSandboxQrSvg(orderCode, amount) {
+  // Deterministic visual QR matrix SVG clearly labeled SANDBOX DEMO so no real money is ever sent to a stranger
+  const seed = `${orderCode}:${amount}`
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  const size = 21
+  const cell = 8
+  const pad = 20
+  let rects = ''
+  const drawFinder = (ox, oy) => {
+    rects += `<rect x="${pad + ox * cell}" y="${pad + oy * cell}" width="${7 * cell}" height="${7 * cell}" fill="#111"/>`
+    rects += `<rect x="${pad + (ox + 1) * cell}" y="${pad + (oy + 1) * cell}" width="${5 * cell}" height="${5 * cell}" fill="#fff"/>`
+    rects += `<rect x="${pad + (ox + 2) * cell}" y="${pad + (oy + 2) * cell}" width="${3 * cell}" height="${3 * cell}" fill="#111"/>`
+  }
+  drawFinder(0, 0)
+  drawFinder(size - 7, 0)
+  drawFinder(0, size - 7)
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const inFinder = (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8)
+      const inCenter = r >= 8 && r <= 12 && c >= 7 && c <= 13
+      if (inFinder || inCenter) continue
+      h = Math.imul(h ^ (r * 31 + c * 17), 16777619) >>> 0
+      if ((h & 3) === 0 || (h & 7) === 3) {
+        rects += `<rect x="${pad + c * cell}" y="${pad + r * cell}" width="${cell}" height="${cell}" fill="#111"/>`
+      }
+    }
+  }
+  const totalPx = pad * 2 + size * cell
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalPx} ${totalPx + 36}" width="${totalPx}" height="${totalPx + 36}">
+    <rect width="100%" height="100%" rx="12" fill="#ffffff"/>
+    ${rects}
+    <rect x="${pad + 7 * cell - 2}" y="${pad + 8 * cell - 2}" width="${7 * cell + 4}" height="${5 * cell + 4}" rx="4" fill="#111111"/>
+    <text x="${totalPx / 2}" y="${pad + 10.6 * cell}" text-anchor="middle" fill="#B49A70" font-family="sans-serif" font-size="10" font-weight="700" letter-spacing="1.5">NOIRÉ</text>
+    <text x="${totalPx / 2}" y="${pad + 12.2 * cell}" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="7" letter-spacing="1">DEMO</text>
+    <rect x="16" y="${totalPx}" width="${totalPx - 32}" height="24" rx="12" fill="#F5F2EC" stroke="#B49A70"/>
+    <text x="${totalPx / 2}" y="${totalPx + 15}" text-anchor="middle" fill="#7C633A" font-family="sans-serif" font-size="9.5" font-weight="700">MÃ MÔ PHỎNG SANDBOX · KHÔNG CK THẬT</text>
+  </svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+export function buildVietQr(orderCode, amount, createdAtIso) {
+  const realAcc = process.env.VIETQR_ACCOUNT_NO?.trim()
+  const isSandbox = !realAcc
+  const bankCode = process.env.VIETQR_BANK_CODE?.trim() || 'SANDBOX'
+  const bankName = isSandbox
+    ? 'Cổng Thanh Toán Mô Phỏng (Demo / Sandbox)'
+    : (process.env.VIETQR_BANK_NAME?.trim() || bankCode)
+  const accountNo = realAcc || 'SANDBOX-DEMO-NOIRE'
+  const accountName = process.env.VIETQR_ACCOUNT_NAME?.trim() || 'NOIRE ATELIER (DEMO)'
   const transferMemo = `NOIRE ${orderCode}`
-  const qrUrl = `https://img.vietqr.io/image/${bankCode}-${accountNo}-compact2.png?amount=${Math.round(amount)}&addInfo=${encodeURIComponent(transferMemo)}&accountName=${encodeURIComponent(accountName)}`
-  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
-  return { bankCode, bankName, accountNo, accountName, amount: Math.round(amount), transferMemo, qrUrl, expiresAt }
+  const qrUrl = isSandbox
+    ? buildSandboxQrSvg(orderCode, Math.round(amount))
+    : `https://img.vietqr.io/image/${bankCode}-${accountNo}-compact2.png?amount=${Math.round(amount)}&addInfo=${encodeURIComponent(transferMemo)}&accountName=${encodeURIComponent(accountName)}`
+  const baseMs = createdAtIso ? new Date(createdAtIso).getTime() : Date.now()
+  const expiresAt = new Date(baseMs + 15 * 60 * 1000).toISOString()
+  return { bankCode, bankName, accountNo, accountName, amount: Math.round(amount), transferMemo, qrUrl, expiresAt, isSandbox }
 }
 
 export function hydrateProduct(row) {
@@ -519,7 +634,7 @@ export function hydrateOrder(row) {
     items,
   }
   if (row.payment_method === 'BankTransfer' && order.paymentStatus !== 'Paid') {
-    order.vietQr = buildVietQr(order.code, order.total)
+    order.vietQr = buildVietQr(order.code, order.total, order.createdAt)
   }
   return order
 }

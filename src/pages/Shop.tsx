@@ -1,18 +1,27 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Grid2X2, LayoutGrid, Search } from 'lucide-react'
+import { Grid2X2, LayoutGrid, Search, SlidersHorizontal, X } from 'lucide-react'
 import { apiRequest } from '../api'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 import type { CategorySlug, Product } from '../types'
 
-const ALL_SIZES = ['S', 'M', 'L', 'XL']
 const PRICE_RANGES = [
   { id: 'all', label: 'Tất cả mức giá', min: '', max: '' },
   { id: 'under3', label: 'Dưới 3.000.000₫', min: '0', max: '3000000' },
   { id: '3to8', label: '3.000.000₫ – 8.000.000₫', min: '3000000', max: '8000000' },
   { id: 'over8', label: 'Trên 8.000.000₫', min: '8000000', max: '' },
 ]
+
+const COLOR_GROUPS = [
+  { id: 'den', label: 'Đen', hex: '#15171E' },
+  { id: 'trang', label: 'Trắng & Kem', hex: '#F3EFE6' },
+  { id: 'xanh', label: 'Xanh', hex: '#1E3A6D' },
+  { id: 'be', label: 'Be & Nâu', hex: '#B8956A' },
+  { id: 'xam', label: 'Xám', hex: '#5A5E63' },
+  { id: 'do', label: 'Đỏ rượu', hex: '#63161C' },
+]
+
 const PAGE_SIZE = 12
 
 export function Shop() {
@@ -21,15 +30,23 @@ export function Shop() {
   const [cols, setCols] = useState<3 | 4>(3)
   const [filtered, setFiltered] = useState<Product[]>(allProducts)
   const [loading, setLoading] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [searchInput, setSearchInput] = useState(params.get('search') ?? '')
 
   const category = (params.get('category') ?? 'all') as CategorySlug | 'all'
   const size = params.get('size') ?? ''
-  const color = params.get('color') ?? ''
+  const colorGroup = params.get('colorGroup') ?? ''
   const priceId = params.get('price') ?? 'all'
   const sort = params.get('sort') ?? 'newest'
   const search = params.get('search') ?? ''
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1)
+
+  const sizeOptions =
+    category === 'shorts' || category === 'trousers'
+      ? ['29', '30', '31', '32', '34']
+      : category === 'suits'
+        ? ['46', '48', '50', '52']
+        : ['S', 'M', 'L', 'XL', '29', '30', '31', '32', '34', '46', '48', '50', '52']
 
   function setFilter(patch: Record<string, string | null>) {
     const next = new URLSearchParams(params)
@@ -42,9 +59,23 @@ export function Shop() {
   }
 
   useEffect(() => {
+    if (!drawerOpen) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [drawerOpen])
+
+  useEffect(() => {
     const t = window.setTimeout(() => {
       if (searchInput.trim() !== search) setFilter({ search: searchInput.trim() || null })
-    }, 260)
+    }, 240)
     return () => window.clearTimeout(t)
   }, [searchInput])
 
@@ -53,7 +84,7 @@ export function Shop() {
     const qs = new URLSearchParams()
     if (category !== 'all') qs.set('category', category)
     if (size) qs.set('size', size)
-    if (color) qs.set('color', color)
+    if (colorGroup) qs.set('colorGroup', colorGroup)
     if (range.min) qs.set('minPrice', range.min)
     if (range.max) qs.set('maxPrice', range.max)
     if (search) qs.set('search', search)
@@ -66,43 +97,55 @@ export function Shop() {
       .catch(() => { if (active) setFiltered([]) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [category, size, color, priceId, search, sort, allProducts])
-
-  const uniqueColors = useMemo(() => {
-    const map = new Map<string, string>()
-    allProducts.forEach((p) => p.colors.forEach((c) => map.set(c.name, c.hex)))
-    return Array.from(map.entries()).map(([name, hex]) => ({ name, hex }))
-  }, [allProducts])
+  }, [category, size, colorGroup, priceId, search, sort, allProducts])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
   const activeCategoryName = categories.find((c) => c.slug === category)?.name
-  const hasActiveFilter = category !== 'all' || Boolean(size) || Boolean(color) || priceId !== 'all' || Boolean(search)
+  const activePriceLabel = PRICE_RANGES.find((r) => r.id === priceId && r.id !== 'all')?.label
+  const activeColorLabel = COLOR_GROUPS.find((c) => c.id === colorGroup)?.label
+
+  const activeChips: { label: string; clear: () => void }[] = []
+  if (activeCategoryName) activeChips.push({ label: activeCategoryName, clear: () => setFilter({ category: null }) })
+  if (activePriceLabel) activeChips.push({ label: activePriceLabel, clear: () => setFilter({ price: null }) })
+  if (size) activeChips.push({ label: `Cỡ ${size}`, clear: () => setFilter({ size: null }) })
+  if (activeColorLabel) activeChips.push({ label: `Màu ${activeColorLabel}`, clear: () => setFilter({ colorGroup: null }) })
+  if (search) activeChips.push({ label: `"${search}"`, clear: () => { setSearchInput(''); setFilter({ search: null }) } })
 
   return (
     <div className="page-offset" style={{ paddingBottom: 88 }}>
       <div className="container">
         <div className="sub-hero">
-          <span className="eyebrow">NOIRÉ Menswear Catalog · {allProducts.length} Thiết kế</span>
+          <span className="eyebrow">Danh mục quần áo nam · {allProducts.length} thiết kế</span>
           <h1>{activeCategoryName ?? 'Cửa hàng quần áo nam'}</h1>
           <p className="muted" style={{ maxWidth: 620, margin: 0 }}>
-            Đầy đủ áo tay ngắn, áo tay dài, áo khoác, quần đùi, quần dài và suit may đo. Rê hoặc chọn chấm màu ngay trên từng sản phẩm để đổi màu áo trực tiếp.
+            Chọn chấm màu trực tiếp trên thẻ sản phẩm để xem từng phiên bản màu sắc.
           </p>
         </div>
 
+        {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
+
         <div className="shop-layout">
-          <aside className="filter-panel" aria-label="Bộ lọc sản phẩm">
+          <aside className={`filter-panel${drawerOpen ? ' open' : ''}`} aria-label="Bộ lọc sản phẩm">
+            <div className="filter-drawer-head">
+              <strong className="serif" style={{ fontSize: 20 }}>Bộ lọc sản phẩm</strong>
+              <button type="button" className="icon-action" onClick={() => setDrawerOpen(false)} aria-label="Đóng bộ lọc">
+                <X size={20} />
+              </button>
+            </div>
+
             <div className="filter-block">
-              <h4>Tìm nhanh</h4>
+              <h4><label htmlFor="shop-search-input">Tìm nhanh</label></h4>
               <div style={{ position: 'relative' }}>
                 <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--stone)' }} />
                 <input
+                  id="shop-search-input"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Áo polo, quần đùi, suit..."
-                  style={{ width: '100%', height: 38, padding: '0 12px 0 34px', borderRadius: 10, border: '1px solid var(--line-strong)', background: 'var(--ivory-soft)', fontSize: 13 }}
+                  placeholder="ao thun, quan dui, suit..."
+                  style={{ width: '100%', height: 40, padding: '0 12px 0 34px', borderRadius: 8, border: '1px solid var(--line-strong)', background: 'var(--ivory-soft)', fontSize: 13 }}
                 />
               </div>
             </div>
@@ -113,7 +156,7 @@ export function Shop() {
                 <button
                   type="button"
                   className={`filter-btn${category === 'all' ? ' active' : ''}`}
-                  onClick={() => setFilter({ category: null })}
+                  onClick={() => { setFilter({ category: null, size: null }); setDrawerOpen(false) }}
                 >
                   <span>Tất cả quần áo</span>
                   <span className="num">{allProducts.length}</span>
@@ -123,7 +166,7 @@ export function Shop() {
                     key={c.slug}
                     type="button"
                     className={`filter-btn${category === c.slug ? ' active' : ''}`}
-                    onClick={() => setFilter({ category: c.slug })}
+                    onClick={() => { setFilter({ category: c.slug, size: null }); setDrawerOpen(false) }}
                   >
                     <span>{c.name}</span>
                     <span className="num">{allProducts.filter((p) => p.category === c.slug).length}</span>
@@ -151,7 +194,7 @@ export function Shop() {
             <div className="filter-block">
               <h4>Kích cỡ</h4>
               <div className="chip-row">
-                {ALL_SIZES.map((s) => (
+                {sizeOptions.map((s) => (
                   <button
                     key={s}
                     type="button"
@@ -165,28 +208,28 @@ export function Shop() {
             </div>
 
             <div className="filter-block">
-              <h4>Màu sắc</h4>
+              <h4>Nhóm màu sắc</h4>
               <div className="color-ring-list" style={{ gap: 8 }}>
-                {uniqueColors.slice(0, 10).map((c) => (
+                {COLOR_GROUPS.map((c) => (
                   <button
-                    key={c.name}
+                    key={c.id}
                     type="button"
-                    className={`color-ring-item${color === c.name ? ' active' : ''}`}
-                    style={{ padding: '4px 10px 4px 5px', fontSize: 12 }}
-                    onClick={() => setFilter({ color: color === c.name ? null : c.name })}
+                    className={`color-ring-item${colorGroup === c.id ? ' active' : ''}`}
+                    style={{ padding: '4px 10px 4px 5px', fontSize: 12.5 }}
+                    onClick={() => setFilter({ colorGroup: colorGroup === c.id ? null : c.id })}
                   >
                     <span className="color-ring-swatch" style={{ width: 16, height: 16, background: c.hex }} />
-                    <span>{c.name}</span>
+                    <span>{c.label}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            {hasActiveFilter && (
+            {activeChips.length > 0 && (
               <button
                 type="button"
                 className="btn-lux outline sm full"
-                onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }) }}
+                onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }); setDrawerOpen(false) }}
               >
                 Xoá toàn bộ bộ lọc
               </button>
@@ -195,10 +238,19 @@ export function Shop() {
 
           <div>
             <div className="shop-bar">
-              <div className="muted" style={{ fontSize: 13 }}>
-                {loading
-                  ? 'Đang lọc từ SQLite…'
-                  : <>Hiển thị <strong style={{ color: 'var(--charcoal)' }}>{pageItems.length}</strong> / {filtered.length} mẫu quần áo</>}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-lux outline sm mobile-filter-trigger"
+                  onClick={() => setDrawerOpen(true)}
+                >
+                  <SlidersHorizontal size={14} /> Bộ lọc{activeChips.length > 0 ? ` (${activeChips.length})` : ''}
+                </button>
+                <div className="muted" style={{ fontSize: 13.5 }}>
+                  {loading
+                    ? 'Đang tải sản phẩm…'
+                    : <>Hiển thị <strong style={{ color: 'var(--charcoal)' }}>{pageItems.length}</strong> / {filtered.length} mẫu</>}
+                </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -225,6 +277,25 @@ export function Shop() {
                 </button>
               </div>
             </div>
+
+            {activeChips.length > 0 && (
+              <div className="active-filter-chips" aria-label="Bộ lọc đang áp dụng">
+                {activeChips.map((ch) => (
+                  <button key={ch.label} type="button" className="active-chip" onClick={ch.clear}>
+                    <span>{ch.label}</span>
+                    <X size={13} />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="active-chip"
+                  style={{ borderStyle: 'dashed', color: 'var(--stone)' }}
+                  onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }) }}
+                >
+                  Xoá tất cả
+                </button>
+              </div>
+            )}
 
             {pageItems.length === 0 && !loading ? (
               <div className="panel-box" style={{ textAlign: 'center', padding: '64px 24px' }}>

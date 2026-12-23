@@ -13,11 +13,28 @@ import { Checkout } from './pages/Checkout'
 import { Collections } from './pages/Collections'
 import { Contact } from './pages/Contact'
 import { Home } from './pages/Home'
+import { NotFound } from './pages/NotFound'
+import { Policy } from './pages/Policy'
 import { ProductDetail } from './pages/ProductDetail'
 import { Shop } from './pages/Shop'
+import { TrackOrder } from './pages/TrackOrder'
 import { Wishlist } from './pages/Wishlist'
 
 const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })))
+
+const PAGE_TITLES: Record<string, string> = {
+  '/': "NOIRÉ — Men's Atelier | Thời trang nam hiện đại",
+  '/shop': 'Cửa hàng quần áo nam | NOIRÉ',
+  '/collections': 'Bộ sưu tập mới 2026 | NOIRÉ',
+  '/cart': 'Giỏ hàng | NOIRÉ',
+  '/checkout': 'Thanh toán đơn hàng | NOIRÉ',
+  '/account': 'Tài khoản thành viên | NOIRÉ',
+  '/wishlist': 'Sản phẩm yêu thích | NOIRÉ',
+  '/about': 'Về NOIRÉ Atelier | NOIRÉ',
+  '/contact': 'Liên hệ & Đặt lịch may đo | NOIRÉ',
+  '/track-order': 'Tra cứu đơn hàng | NOIRÉ',
+  '/admin': 'Quản trị hệ thống | NOIRÉ',
+}
 
 function ToastStack() {
   const { toasts } = useStore()
@@ -46,6 +63,9 @@ export default function App() {
 
   useEffect(() => {
     window.scrollTo(0, 0)
+    if (!location.pathname.startsWith('/product/')) {
+      document.title = PAGE_TITLES[location.pathname] ?? "NOIRÉ — Men's Atelier"
+    }
   }, [location.pathname])
 
   return (
@@ -60,7 +80,7 @@ export default function App() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22 }}
+          transition={{ duration: 0.2 }}
         >
           <Routes location={location}>
             <Route path="/" element={<Home />} />
@@ -73,6 +93,8 @@ export default function App() {
             <Route path="/wishlist" element={<Wishlist />} />
             <Route path="/about" element={<About />} />
             <Route path="/contact" element={<Contact />} />
+            <Route path="/track-order" element={<TrackOrder />} />
+            <Route path="/policy/:type" element={<Policy />} />
             <Route
               path="/admin"
               element={
@@ -81,7 +103,7 @@ export default function App() {
                 </Suspense>
               }
             />
-            <Route path="*" element={<Home />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </motion.main>
       </AnimatePresence>
