@@ -73,6 +73,7 @@ db.exec(`
     role TEXT NOT NULL DEFAULT 'Customer',
     tier TEXT NOT NULL DEFAULT 'Member',
     total_spent INTEGER NOT NULL DEFAULT 0,
+    token_version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
   );
 
@@ -211,6 +212,9 @@ if (!inqCols.includes('status')) db.exec("ALTER TABLE contact_inquiries ADD COLU
 
 const resetCols = db.prepare('PRAGMA table_info(password_resets)').all().map((c) => c.name)
 if (!resetCols.includes('attempts')) db.exec('ALTER TABLE password_resets ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0')
+
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name)
+if (!userCols.includes('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1')
 
 function buildCatalog64() {
   // Helper to construct rich, distinct products per category with color-accurate verified images
@@ -778,7 +782,7 @@ export function hydrateOrder(row) {
     createdAt: row.created_at,
     items,
   }
-  if (row.payment_method === 'BankTransfer' && order.paymentStatus !== 'Paid') {
+  if (row.payment_method === 'BankTransfer' && order.paymentStatus === 'Unpaid' && row.status !== 'Cancelled') {
     order.vietQr = buildVietQr(order.code, order.total, order.createdAt)
   }
   return order

@@ -6,7 +6,7 @@ import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
 
 export function Cart() {
-  const { cart, products, cartSubtotal, updateCartQty, removeFromCart, validateDiscount } = useStore()
+  const { cart, products, loadingProducts, cartSubtotal, updateCartQty, removeFromCart, validateDiscount } = useStore()
   const [promoInput, setPromoInput] = useState('')
   const [appliedCode, setAppliedCode] = useState('')
   const [discountAmount, setDiscountAmount] = useState(0)
@@ -33,6 +33,9 @@ export function Cart() {
     return () => { active = false }
   }, [appliedCode, cartSubtotal, validateDiscount])
 
+  const resolvedRows = cart
+    .map((item) => ({ item, prod: products.find((p) => p.id === item.productId) }))
+    .filter((r): r is { item: (typeof cart)[number]; prod: NonNullable<(typeof products)[number]> } => Boolean(r.prod))
   const shippingFee = cartSubtotal >= 2000000 || cartSubtotal === 0 ? 0 : 45000
   const grandTotal = Math.max(0, cartSubtotal - discountAmount + shippingFee)
 
@@ -67,7 +70,11 @@ export function Cart() {
           <h1>Giỏ hàng của bạn</h1>
         </div>
 
-        {cart.length === 0 ? (
+        {loadingProducts && cart.length > 0 && resolvedRows.length === 0 ? (
+          <div className="panel-box" style={{ textAlign: 'center', padding: '72px 24px' }}>
+            <p className="muted" style={{ margin: 0 }}>Đang đồng bộ thông tin giỏ hàng…</p>
+          </div>
+        ) : resolvedRows.length === 0 ? (
           <div className="panel-box" style={{ textAlign: 'center', padding: '72px 24px' }}>
             <p className="muted" style={{ marginBottom: 22 }}>Chưa có thiết kế nào trong giỏ hàng của bạn.</p>
             <Link to="/shop" className="btn-lux">Tiếp tục mua sắm</Link>
@@ -75,10 +82,11 @@ export function Cart() {
         ) : (
           <div className="two-col">
             <div className="panel-box" style={{ display: 'grid', gap: 18 }}>
-              {cart.map((item) => {
-                const prod = products.find((p) => p.id === item.productId)
-                if (!prod) return null
-                const atMax = item.quantity >= prod.stock
+              {resolvedRows.map(({ item, prod }) => {
+                const totalForProd = cart
+                  .filter((i) => i.productId === item.productId)
+                  .reduce((s, i) => s + i.quantity, 0)
+                const atMax = totalForProd >= prod.stock
                 return (
                   <div className="cart-row" key={item.key} style={{ gridTemplateColumns: '100px 1fr' }}>
                     {item.image || prod.images[0] ? (
@@ -86,9 +94,9 @@ export function Cart() {
                     ) : (
                       <MediaPlaceholder style={{ width: 100, height: 128, borderRadius: 10 }} />
                     )}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                        <div>
+                        <div style={{ minWidth: 0 }}>
                           <div className="eyebrow" style={{ color: 'var(--stone)' }}>{prod.categoryLabel}</div>
                           <Link to={`/product/${prod.slug}`} className="serif" style={{ fontSize: 20, fontWeight: 600 }}>
                             {prod.name}
@@ -97,7 +105,7 @@ export function Cart() {
                         <button
                           type="button"
                           onClick={() => removeFromCart(item.key)}
-                          style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--stone)' }}
+                          style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--stone)', flexShrink: 0 }}
                           aria-label={`Xoá ${prod.name}`}
                         >
                           <Trash2 size={16} />
@@ -106,13 +114,19 @@ export function Cart() {
                       <div className="muted" style={{ fontSize: 13 }}>
                         Màu sắc: {item.color} · Kích cỡ: {item.size}
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 12 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 12, gap: 8, flexWrap: 'wrap' }}>
                         <div className="qty-box">
                           <button type="button" onClick={() => updateCartQty(item.key, item.quantity - 1)} aria-label="Giảm số lượng">
                             <Minus size={13} />
                           </button>
                           <span className="num">{item.quantity}</span>
-                          <button type="button" disabled={atMax} onClick={() => updateCartQty(item.key, item.quantity + 1)} aria-label="Tăng số lượng">
+                          <button
+                            type="button"
+                            disabled={atMax}
+                            onClick={() => updateCartQty(item.key, item.quantity + 1)}
+                            aria-label="Tăng số lượng"
+                            title={atMax ? `Kho chỉ còn tổng ${prod.stock} sản phẩm` : undefined}
+                          >
                             <Plus size={13} />
                           </button>
                         </div>
@@ -129,7 +143,7 @@ export function Cart() {
 
               <div>
                 <label htmlFor="cart-promo-input" className="eyebrow" style={{ display: 'block', color: 'var(--stone)', marginBottom: 8 }}>
-                  Mã ưu đãi (NOIRE10, ATELIER500, VIP20)
+                  Mã ưu đãi
                 </label>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
@@ -137,9 +151,15 @@ export function Cart() {
                     placeholder="Nhập mã giảm giá..."
                     value={promoInput}
                     onChange={(e) => setPromoInput(e.target.value)}
-                    style={{ flex: 1, height: 42, padding: '0 14px', borderRadius: 8, border: '1px solid var(--line-strong)', background: 'var(--ivory-soft)' }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        void applyPromo()
+                      }
+                    }}
+                    style={{ flex: 1, minWidth: 0, height: 42, padding: '0 14px', borderRadius: 8, border: '1px solid var(--line-strong)', background: 'var(--ivory-soft)' }}
                   />
-                  <button type="button" className="btn-lux sm" onClick={() => void applyPromo()}>
+                  <button type="button" className="btn-lux sm" style={{ height: 42, whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => void applyPromo()}>
                     <Tag size={13} /> Áp dụng
                   </button>
                 </div>
@@ -168,7 +188,7 @@ export function Cart() {
                 </div>
               </div>
 
-              <Link to={appliedCode && !promoError ? `/checkout?promo=${appliedCode}` : '/checkout'} className="btn-lux full">
+              <Link to={appliedCode && !promoError ? `/checkout?promo=${encodeURIComponent(appliedCode)}` : '/checkout'} className="btn-lux full">
                 Tiến hành thanh toán <ArrowRight size={15} />
               </Link>
             </div>

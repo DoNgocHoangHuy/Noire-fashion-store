@@ -10,17 +10,54 @@ import multer from 'multer'
 import { buildVietQr, db, dbPath, getJwtSecret, hydrateOrder, hydrateProduct, normalizeVi, sanitizeUser } from './db.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const rootDir = path.resolve(__dirname, '..')
+const distDir = path.join(rootDir, 'dist')
 const uploadsDir = path.join(__dirname, 'uploads')
 fs.mkdirSync(uploadsDir, { recursive: true })
 
 const PORT = Number(process.env.PORT || 4000)
 const JWT_SECRET = getJwtSecret()
+const IS_PROD = process.env.NODE_ENV === 'production'
+const TRUST_PROXY = process.env.TRUST_PROXY === 'true'
+const ALLOW_DEMO_PAYMENT = process.env.ALLOW_DEMO_PAYMENT === 'true' || !IS_PROD
+
+const ALLOWED_ORIGINS = new Set(
+  (process.env.CORS_ORIGINS || 'http://localhost:5174,http://127.0.0.1:5174,http://localhost:4000,http://127.0.0.1:4000')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+)
 
 const app = express()
-app.use(cors({ origin: true, credentials: true }))
-app.use(express.json({ limit: '4mb' }))
-app.use('/uploads', express.static(uploadsDir))
+app.disable('x-powered-by')
+if (TRUST_PROXY) app.set('trust proxy', 1)
 
+// Security headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  next()
+})
+
+app.use(
+  cors({
+    origin(origin, cb) {
+      if (!origin || ALLOWED_ORIGINS.has(origin)) return cb(null, true)
+      return cb(null, false)
+    },
+    credentials: true,
+  }),
+)
+app.use(express.json({ limit: '512kb' }))
+app.use('/uploads', (_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Cache-Control', 'public, max-age=604800')
+  next()
+}, express.static(uploadsDir))
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, uploadsDir),
   filename: (_req, file, cb) => {
@@ -29,10 +66,24 @@ const storage = multer.diskStorage({
     cb(null, `noire-${Date.now()}-${crypto.randomBytes(3).toString('hex')}${safeExt}`)
   },
 })
-const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } })
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter(_req, file, cb) {
+    const ext = path.extname(file.originalname || '').toLowerCase()
+    if (!ALLOWED_IMAGE_MIMES.has(file.mimetype) || !['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
+      return cb(new Error('Chỉ chấp nhận tệp ảnh JPG, PNG hoặc WebP.'))
+    }
+    cb(null, true)
+  },
+})
 
 function signToken(user) {
-  return jwt.sign({ sub: user.id, role: user.role, email: user.email }, JWT_SECRET, { expiresIn: '7d' })
+  return jwt.sign(
+    { sub: user.id, role: user.role, email: user.email, tv: Number(user.token_version || 1) },
+    JWT_SECRET,
+    { expiresIn: '7d' },
+  )
 }
 
 function getAuthUser(req) {
@@ -40,7 +91,12 @@ function getAuthUser(req) {
   if (!header.startsWith('Bearer ')) return null
   try {
     const payload = jwt.verify(header.slice(7), JWT_SECRET)
-    return db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub) || null
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub) || null
+    if (!user) return null
+    const dbTv = Number(user.token_version || 1)
+    const tokTv = payload.tv !== undefined ? Number(payload.tv) : 1
+    if (tokTv !== dbTv) return null
+    return user
   } catch {
     return null
   }
@@ -91,20 +147,37 @@ function matchesColorGroup(colorName, groupKey) {
 
 function isValidVnPhone(phone) {
   const digits = String(phone || '').replace(/[\s.-]/g, '')
-  return /^(0|\+84)[35789]\d{8}$/.test(digits)
+  // Supports both VN mobile (03/05/07/08/09 + 8 digits) and VN landline (02 + 8..9 digits)
+  return /^(0|\+84)([35789]\d{8}|2\d{8,9})$/.test(digits)
 }
 
-// ---------- Sliding-Window Rate Limiter (by IP and email) ----------
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim())
+}
+
+// ---------- Sliding-Window Rate Limiter (by IP and email, bounded memory) ----------
 const rateBuckets = new Map()
 
+function pruneRateBuckets(now, maxAgeMs) {
+  if (rateBuckets.size < 800) return
+  for (const [k, list] of rateBuckets.entries()) {
+    const fresh = list.filter((ts) => now - ts < maxAgeMs)
+    if (fresh.length === 0) rateBuckets.delete(k)
+    else rateBuckets.set(k, fresh)
+  }
+}
+
 function getClientIp(req) {
-  const xff = req.headers['x-forwarded-for']
-  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim()
-  return req.ip || req.socket?.remoteAddress || 'unknown'
+  if (TRUST_PROXY) {
+    const xff = req.headers['x-forwarded-for']
+    if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim()
+  }
+  return req.socket?.remoteAddress || req.ip || 'unknown'
 }
 
 function hitRateLimit(bucket, key, maxAttempts, windowMs) {
   const now = Date.now()
+  pruneRateBuckets(now, windowMs)
   const fullKey = `${bucket}:${key}`
   const list = (rateBuckets.get(fullKey) || []).filter((ts) => now - ts < windowMs)
   if (list.length >= maxAttempts) {
@@ -147,24 +220,33 @@ app.get('/api/health', (_req, res) => {
 
 // ---------- Auth ----------
 app.post('/api/auth/register', (req, res) => {
+  const ip = getClientIp(req)
+  const regLimit = hitRateLimit('register:ip', ip, 6, 15 * 60 * 1000)
+  if (regLimit.blocked) {
+    return res.status(429).json({ error: 'Bạn đã tạo quá nhiều tài khoản từ thiết bị này. Vui lòng thử lại sau 15 phút.' })
+  }
+
   const { fullName, email, phone = '', password } = req.body || {}
-  if (!fullName || !email || !password || String(password).length < 6) {
+  if (!fullName || !String(fullName).trim() || !email || !password || String(password).length < 6) {
     return res.status(400).json({ error: 'Vui lòng nhập đầy đủ họ tên, email và mật khẩu (tối thiểu 6 ký tự).' })
   }
-  if (phone && !isValidVnPhone(phone)) {
-    return res.status(400).json({ error: 'Số điện thoại không đúng định dạng Việt Nam (10 chữ số).' })
-  }
   const normalizedEmail = String(email).trim().toLowerCase()
+  if (!isValidEmail(normalizedEmail)) {
+    return res.status(400).json({ error: 'Địa chỉ email không đúng định dạng.' })
+  }
+  if (phone && !isValidVnPhone(phone)) {
+    return res.status(400).json({ error: 'Số điện thoại không đúng định dạng Việt Nam.' })
+  }
   const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail)
   if (exists) return res.status(409).json({ error: 'Email này đã được đăng ký.' })
 
-  const id = `u-${Date.now()}`
+  const id = `u-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
   const hash = bcrypt.hashSync(String(password), 10)
   const createdAt = new Date().toISOString().slice(0, 10)
   db.prepare(`
-    INSERT INTO users (id, full_name, email, password_hash, phone, address, city, role, tier, total_spent, created_at)
-    VALUES (?, ?, ?, ?, ?, '', 'TP. Hồ Chí Minh', 'Customer', 'Member', 0, ?)
-  `).run(id, String(fullName).trim(), normalizedEmail, hash, String(phone).trim(), createdAt)
+    INSERT INTO users (id, full_name, email, password_hash, phone, address, city, role, tier, total_spent, token_version, created_at)
+    VALUES (?, ?, ?, ?, ?, '', 'Quảng Ngãi', 'Customer', 'Member', 0, 1, ?)
+  `).run(id, String(fullName).trim().slice(0, 120), normalizedEmail, hash, String(phone).trim(), createdAt)
 
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id)
   res.status(201).json({ token: signToken(row), user: sanitizeUser(row) })
@@ -263,11 +345,11 @@ app.post('/api/auth/reset-password', (req, res) => {
   }
 
   const hash = bcrypt.hashSync(newPassword, 10)
-  db.prepare('UPDATE users SET password_hash = ? WHERE email = ?').run(hash, email)
+  db.prepare('UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1 WHERE email = ?').run(hash, email)
   db.prepare('DELETE FROM password_resets WHERE email = ?').run(email)
   clearRateLimit('reset:email', email)
   clearRateLimit('login:email', email)
-  res.json({ message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay.' })
+  res.json({ message: 'Đặt lại mật khẩu thành công. Mọi phiên đăng nhập cũ đã được đăng xuất.' })
 })
 
 app.get('/api/auth/me', requireAuth, (req, res) => {
@@ -396,8 +478,46 @@ app.get('/api/orders/mine', requireAuth, (req, res) => {
   res.json(rows.map(hydrateOrder))
 })
 
-// Safe guest order lookup requiring BOTH order code AND matching phone or email
+// Collision-proof order code generator (never collides even if older rows are deleted)
+function generateUniqueOrderCode() {
+  const year = new Date().getFullYear()
+  const rows = db.prepare('SELECT code FROM orders WHERE code LIKE ?').all(`NR-${year}-%`)
+  let maxSeq = 842
+  for (const r of rows) {
+    const m = String(r.code || '').match(/(\d+)$/)
+    if (m) maxSeq = Math.max(maxSeq, Number(m[1]))
+  }
+  for (let offset = 1; offset <= 20; offset++) {
+    const candidate = `NR-${year}-${String(maxSeq + offset).padStart(4, '0')}`
+    const exists = db.prepare('SELECT 1 FROM orders WHERE code = ?').get(candidate)
+    if (!exists) return candidate
+  }
+  return `NR-${year}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
+}
+
+// Atomically cancel an order and roll back stock, sold_count, total_spent, discount used_count & payment_status
+function rollbackOrderToCancelled(existing) {
+  const items = db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(existing.id)
+  const restore = db.prepare('UPDATE products SET stock = stock + ?, sold_count = MAX(0, sold_count - ?) WHERE id = ?')
+  for (const it of items) restore.run(it.quantity, it.quantity, it.product_id)
+
+  if (existing.user_id) {
+    db.prepare('UPDATE users SET total_spent = MAX(0, total_spent - ?) WHERE id = ?').run(existing.total, existing.user_id)
+  }
+  if (existing.promo_code) {
+    db.prepare('UPDATE discounts SET used_count = MAX(0, used_count - 1) WHERE UPPER(code) = UPPER(?)').run(existing.promo_code)
+  }
+  const nextPayStatus = existing.payment_status === 'Paid' ? 'Refunded' : 'Cancelled'
+  db.prepare("UPDATE orders SET status = 'Cancelled', payment_status = ? WHERE id = ?").run(nextPayStatus, existing.id)
+}
+
+// Safe guest order lookup requiring BOTH order code AND matching phone or email (rate-limited)
 app.post('/api/orders/lookup', (req, res) => {
+  const ip = getClientIp(req)
+  const limit = hitRateLimit('lookup:ip', ip, 15, AUTH_WINDOW_MS)
+  if (limit.blocked) {
+    return res.status(429).json({ error: 'Bạn đã tra cứu quá nhiều lần. Vui lòng thử lại sau 15 phút.' })
+  }
   const code = String(req.body?.code || '').trim().toUpperCase()
   const contact = String(req.body?.contact || '').trim().toLowerCase()
   if (!code || !contact) {
@@ -415,19 +535,19 @@ app.post('/api/orders/lookup', (req, res) => {
   res.json(hydrateOrder(row))
 })
 
-// Retrieve a single pending/paid order securely (for Checkout page reload persistence)
+// Retrieve a single pending/paid order securely (prefers X-Payment-Token header, uses timing-safe compare)
 app.get('/api/orders/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
   if (!row) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
   const user = getAuthUser(req)
-  const reqToken = String(req.headers['x-payment-token'] || req.query.token || '')
+  const reqToken = String(req.headers['x-payment-token'] || '')
   const isOwner = user && (row.user_id === user.id || user.role === 'Admin' || user.role === 'Staff')
-  const hasValidToken = Boolean(row.payment_token && reqToken && row.payment_token === reqToken)
+  const hasValidToken = Boolean(row.payment_token && reqToken && safeTokenEqual(row.payment_token, reqToken))
   if (!isOwner && !hasValidToken) {
     return res.status(403).json({ error: 'Không có quyền xem đơn hàng này.' })
   }
   const hydrated = hydrateOrder(row)
-  if (hasValidToken) hydrated.paymentToken = row.payment_token
+  if (hasValidToken || isOwner) hydrated.paymentToken = row.payment_token || undefined
   res.json(hydrated)
 })
 
@@ -437,38 +557,64 @@ app.post('/api/orders', (req, res) => {
     customerName, customerEmail, customerPhone, address, city,
     paymentMethod, promoCode, deliverySlot, giftWrap, cardLast4, items,
   } = req.body || {}
-  if (!customerName || !customerEmail || !customerPhone || !address || !Array.isArray(items) || items.length === 0) {
+  if (!customerName || !String(customerName).trim() || !customerEmail || !customerPhone || !address || !String(address).trim() || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Thiếu thông tin giao nhận hoặc giỏ hàng trống.' })
   }
+  if (!isValidEmail(customerEmail)) {
+    return res.status(400).json({ error: 'Địa chỉ email nhận biên lai không hợp lệ.' })
+  }
   if (!isValidVnPhone(customerPhone)) {
-    return res.status(400).json({ error: 'Số điện thoại nhận hàng không hợp lệ (cần 10 chữ số, đầu 03/05/07/08/09).' })
+    return res.status(400).json({ error: 'Số điện thoại nhận hàng không hợp lệ (số di động hoặc máy bàn Việt Nam).' })
+  }
+
+  const method = ['COD', 'BankTransfer', 'Card'].includes(paymentMethod) ? paymentMethod : 'COD'
+  if (method === 'Card') {
+    if (!ALLOW_DEMO_PAYMENT) {
+      return res.status(400).json({ error: 'Thanh toán thẻ trực tuyến chưa được kích hoạt trong môi trường thực tế.' })
+    }
+    if (!/^\d{4}$/.test(String(cardLast4 || '').trim())) {
+      return res.status(400).json({ error: 'Thông tin thẻ thanh toán không hợp lệ.' })
+    }
   }
 
   try {
     db.exec('BEGIN')
     const resolvedItems = []
+    const requestedByProduct = new Map()
     let subtotal = 0
 
+    // Validate every item strictly (integer qty >= 1) and aggregate qty per productId BEFORE deducting stock
     for (const reqItem of items) {
       const pRow = db.prepare('SELECT * FROM products WHERE id = ?').get(reqItem.productId)
-      if (!pRow) throw new Error(`Sản phẩm không tồn tại (${reqItem.productId}).`)
-      const qty = Math.max(1, Number(reqItem.quantity) || 1)
-      if (pRow.stock < qty) throw new Error(`"${pRow.name}" chỉ còn ${pRow.stock} sản phẩm trong kho.`)
+      if (!pRow) throw new Error(`Sản phẩm không còn tồn tại trong hệ thống (${reqItem.productId}).`)
+
+      const rawQty = Number(reqItem.quantity)
+      if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 50) {
+        throw new Error(`Số lượng sản phẩm "${pRow.name}" phải là số nguyên từ 1 đến 50.`)
+      }
+
+      const prevTotal = requestedByProduct.get(pRow.id) || 0
+      const nextTotal = prevTotal + rawQty
+      if (nextTotal > pRow.stock) {
+        throw new Error(`"${pRow.name}" chỉ còn ${pRow.stock} sản phẩm trong kho (bạn đang đặt tổng ${nextTotal}).`)
+      }
+      requestedByProduct.set(pRow.id, nextTotal)
+
       const variant = db
         .prepare('SELECT image_url FROM product_variants WHERE product_id = ? AND color_name = ?')
         .get(pRow.id, reqItem.color)
       const fallbackVar = db.prepare('SELECT image_url FROM product_variants WHERE product_id = ? ORDER BY sort_order ASC LIMIT 1').get(pRow.id)
       const img = variant?.image_url || fallbackVar?.image_url || ''
 
-      subtotal += pRow.price * qty
+      subtotal += pRow.price * rawQty
       resolvedItems.push({
         productId: pRow.id,
         name: pRow.name,
         image: img,
-        size: String(reqItem.size || 'M'),
-        color: String(reqItem.color || 'Mặc định'),
+        size: String(reqItem.size || 'M').slice(0, 20),
+        color: String(reqItem.color || 'Mặc định').slice(0, 60),
         price: pRow.price,
-        quantity: qty,
+        quantity: rawQty,
       })
     }
 
@@ -480,17 +626,15 @@ app.post('/api/orders', (req, res) => {
     const shippingFee = subtotal >= 2000000 ? 0 : 45000
     const total = Math.max(0, subtotal - discountAmount + shippingFee)
 
-    const existingCount = db.prepare('SELECT COUNT(*) AS c FROM orders').get().c
-    const orderId = `ord-${Date.now()}`
-    const orderCode = `NR-2026-${String(842 + existingCount + 1).padStart(4, '0')}`
+    const orderId = `ord-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
+    const orderCode = generateUniqueOrderCode()
     const createdAt = new Date().toISOString()
     const paymentToken = crypto.randomBytes(24).toString('hex')
 
-    const method = ['COD', 'BankTransfer', 'Card'].includes(paymentMethod) ? paymentMethod : 'COD'
     const paymentStatus = method === 'Card' ? 'Paid' : method === 'BankTransfer' ? 'Unpaid' : 'COD'
     const initialStatus = method === 'Card' ? 'Processing' : 'Pending'
     const transactionId = method === 'Card'
-      ? `DEMO-CARD-${String(cardLast4 || '4242').slice(-4)}-${Date.now().toString().slice(-5)}`
+      ? `DEMO-CARD-${String(cardLast4).trim()}-${Date.now().toString().slice(-5)}`
       : null
 
     db.prepare(`
@@ -502,10 +646,10 @@ app.post('/api/orders', (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       orderId, orderCode, user?.id ?? null,
-      String(customerName).trim(), String(customerEmail).trim(), String(customerPhone).trim(),
-      String(address).trim(), String(city || 'TP. Hồ Chí Minh').trim(),
+      String(customerName).trim().slice(0, 120), String(customerEmail).trim().slice(0, 160), String(customerPhone).trim().slice(0, 30),
+      String(address).trim().slice(0, 240), String(city || 'Quảng Ngãi').trim().slice(0, 80),
       method, paymentStatus, transactionId, paymentToken,
-      String(deliverySlot || 'Sáng (08:30 – 12:00)'), giftWrap ? 1 : 0,
+      String(deliverySlot || 'Sáng (08:30 – 12:00)').slice(0, 80), giftWrap ? 1 : 0,
       subtotal, discountAmount, shippingFee, total, discount?.code ?? null, initialStatus, createdAt,
     )
 
@@ -540,17 +684,28 @@ app.post('/api/orders', (req, res) => {
   }
 })
 
-// Protected Demo/Sandbox payment confirmation: requires valid paymentToken OR Admin/Owner auth + checks 15-min expiry
+// Protected payment confirmation:
+// - Real VietQR (VIETQR_ACCOUNT_NO configured): ONLY Admin/Staff (or verified bank webhook) can mark Paid
+// - Sandbox/Demo mode: requires timing-safe paymentToken OR Owner/Admin + checks 15-min expiry
 app.post('/api/orders/:id/verify-payment', (req, res) => {
   const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
   if (!row) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
 
   const user = getAuthUser(req)
-  const reqToken = String(req.body?.paymentToken || req.headers['x-payment-token'] || '')
-  const isAdmin = user && (user.role === 'Admin' || user.role === 'Staff')
-  const isOwner = user && row.user_id && row.user_id === user.id
-  const hasToken = Boolean(row.payment_token && reqToken && row.payment_token === reqToken)
+  const reqToken = String(req.headers['x-payment-token'] || req.body?.paymentToken || '')
+  const isAdmin = Boolean(user && (user.role === 'Admin' || user.role === 'Staff'))
+  const isOwner = Boolean(user && row.user_id && row.user_id === user.id)
+  const hasToken = Boolean(row.payment_token && reqToken && safeTokenEqual(row.payment_token, reqToken))
+  const isRealBankMode = Boolean(process.env.VIETQR_ACCOUNT_NO?.trim())
 
+  if (isRealBankMode && !isAdmin) {
+    return res.status(403).json({
+      error: 'Giao dịch chuyển khoản ngân hàng thật sẽ được cửa hàng/đối soát ngân hàng tự động xác nhận sau khi nhận tiền.',
+    })
+  }
+  if (!isRealBankMode && !ALLOW_DEMO_PAYMENT && !isAdmin) {
+    return res.status(403).json({ error: 'Chế độ xác nhận thanh toán demo đã tắt trong môi trường thực tế.' })
+  }
   if (!isAdmin && !isOwner && !hasToken) {
     return res.status(403).json({ error: 'Thiếu mã xác thực phiên thanh toán hợp lệ.' })
   }
@@ -564,30 +719,91 @@ app.post('/api/orders/:id/verify-payment', (req, res) => {
   const createdMs = new Date(row.created_at).getTime()
   const expired = Date.now() > createdMs + 15 * 60 * 1000
   if (expired && !isAdmin) {
-    return res.status(400).json({ error: 'Phiên QR đã hết hạn (quá 15 phút). Vui lòng đặt lại đơn mới.' })
+    return res.status(400).json({ error: 'Phiên QR đã hết hạn (quá 15 phút). Vui lòng huỷ phiên này và đặt lại đơn mới.' })
   }
 
-  const txnId = `DEMO-QR-${Date.now().toString().slice(-6)}`
+  const txnId = isRealBankMode
+    ? `BANK-CONFIRMED-${Date.now().toString().slice(-6)}`
+    : `DEMO-QR-${Date.now().toString().slice(-6)}`
   db.prepare("UPDATE orders SET payment_status = 'Paid', status = 'Processing', transaction_id = ? WHERE id = ?").run(txnId, row.id)
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
   res.json(hydrateOrder(updated))
 })
 
+// Allow customer (with valid paymentToken or logged-in owner) to cancel a Pending unpaid order and restore stock
+app.post('/api/orders/:id/cancel-pending', (req, res) => {
+  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
+  if (!row) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
+
+  const user = getAuthUser(req)
+  const reqToken = String(req.headers['x-payment-token'] || req.body?.paymentToken || '')
+  const isAdmin = Boolean(user && (user.role === 'Admin' || user.role === 'Staff'))
+  const isOwner = Boolean(user && row.user_id && row.user_id === user.id)
+  const hasToken = Boolean(row.payment_token && reqToken && safeTokenEqual(row.payment_token, reqToken))
+
+  if (!isAdmin && !isOwner && !hasToken) {
+    return res.status(403).json({ error: 'Không có quyền huỷ đơn hàng này.' })
+  }
+  if (row.status === 'Cancelled') {
+    return res.json(hydrateOrder(row))
+  }
+  if (row.status !== 'Pending') {
+    return res.status(400).json({ error: 'Chỉ có thể tự huỷ đơn hàng đang ở trạng thái Chờ xác nhận.' })
+  }
+
+  try {
+    db.exec('BEGIN')
+    rollbackOrderToCancelled(row)
+    db.exec('COMMIT')
+    const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
+    res.json(hydrateOrder(updated))
+  } catch (err) {
+    db.exec('ROLLBACK')
+    res.status(400).json({ error: err.message || 'Không thể huỷ đơn hàng.' })
+  }
+})
+
 // ---------- Contact & Newsletter ----------
 app.post('/api/contact', (req, res) => {
+  const ip = getClientIp(req)
+  const limit = hitRateLimit('contact:ip', ip, 10, AUTH_WINDOW_MS)
+  if (limit.blocked) {
+    return res.status(429).json({ error: 'Bạn đã gửi quá nhiều yêu cầu liên hệ. Vui lòng thử lại sau 15 phút.' })
+  }
   const { name, email, phone, topic, message } = req.body || {}
-  if (!name || !email || !message) return res.status(400).json({ error: 'Vui lòng nhập đầy đủ thông tin.' })
-  const id = `inq-${Date.now()}`
+  if (!name || !String(name).trim() || !email || !message || !String(message).trim()) {
+    return res.status(400).json({ error: 'Vui lòng nhập đầy đủ thông tin.' })
+  }
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'Địa chỉ email không hợp lệ.' })
+  }
+  if (phone && !isValidVnPhone(phone)) {
+    return res.status(400).json({ error: 'Số điện thoại không đúng định dạng Việt Nam.' })
+  }
+  const id = `inq-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
   db.prepare(`
     INSERT INTO contact_inquiries (id, name, email, phone, topic, message, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, 'New', ?)
-  `).run(id, String(name).trim(), String(email).trim(), String(phone || '').trim(), String(topic || 'Tư vấn'), String(message).trim(), new Date().toISOString())
+  `).run(
+    id,
+    String(name).trim().slice(0, 120),
+    String(email).trim().slice(0, 160),
+    String(phone || '').trim().slice(0, 30),
+    String(topic || 'Tư vấn').trim().slice(0, 120),
+    String(message).trim().slice(0, 2000),
+    new Date().toISOString(),
+  )
   res.status(201).json({ id, message: 'Đã ghi nhận yêu cầu tư vấn.' })
 })
 
 app.post('/api/newsletter', (req, res) => {
+  const ip = getClientIp(req)
+  const limit = hitRateLimit('newsletter:ip', ip, 10, AUTH_WINDOW_MS)
+  if (limit.blocked) {
+    return res.status(429).json({ error: 'Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.' })
+  }
   const email = String(req.body?.email || '').trim().toLowerCase()
-  if (!email) return res.status(400).json({ error: 'Email không hợp lệ.' })
+  if (!isValidEmail(email)) return res.status(400).json({ error: 'Địa chỉ email không hợp lệ.' })
   db.prepare('INSERT OR IGNORE INTO newsletter_subscribers (email, created_at) VALUES (?, ?)').run(email, new Date().toISOString())
   res.status(201).json({ message: 'Đăng ký nhận tin thành công. Mã ưu đãi NOIRE10 đã sẵn sàng!' })
 })
@@ -848,6 +1064,22 @@ app.patch('/api/admin/inquiries/:id', requireAdmin, (req, res) => {
   db.prepare('UPDATE contact_inquiries SET status = ? WHERE id = ?').run(status, req.params.id)
   const r = db.prepare('SELECT * FROM contact_inquiries WHERE id = ?').get(req.params.id)
   res.json({ id: r.id, name: r.name, email: r.email, phone: r.phone, topic: r.topic, message: r.message, status: r.status, createdAt: r.created_at })
+})
+
+// Serve built frontend in production if dist/ exists
+if (IS_PROD && fs.existsSync(path.join(distDir, 'index.html'))) {
+  app.use(express.static(distDir))
+  app.get(/^\/(?!api\/|uploads\/).*/, (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'))
+  })
+}
+
+// Express error handler (e.g., Multer MIME / file size errors)
+app.use((err, _req, res, _next) => {
+  if (err) {
+    return res.status(400).json({ error: err.message || 'Yêu cầu không hợp lệ.' })
+  }
+  res.status(500).json({ error: 'Lỗi hệ thống.' })
 })
 
 app.listen(PORT, () => {

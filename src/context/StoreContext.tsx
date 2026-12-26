@@ -27,9 +27,10 @@ interface StoreContextValue {
   reloadCatalog: () => Promise<void>
   reloadMyOrders: () => Promise<void>
 
-  addToCart: (productId: string, size: string, color: string, image: string, quantity?: number) => void
+  addToCart: (productId: string, size: string, color: string, image: string, quantity?: number) => boolean
   updateCartQty: (key: string, quantity: number) => void
   removeFromCart: (key: string) => void
+  restoreItemsToCart: (items: { productId: string; size: string; color: string; image: string; quantity: number }[]) => void
   clearCart: () => void
   cartCount: number
   cartSubtotal: number
@@ -57,6 +58,7 @@ interface StoreContextValue {
     cardLast4?: string
   }) => Promise<Order>
   verifyOrderPayment: (orderId: string, paymentToken?: string) => Promise<Order>
+  cancelPendingOrder: (orderId: string, paymentToken?: string) => Promise<Order>
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null)
@@ -153,47 +155,81 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [reloadCatalog, reloadMyOrders, reloadWishlist])
 
-  function addToCart(productId: string, size: string, color: string, image: string, quantity = 1) {
+  // Auto-prune orphaned cart items (e.g., deleted by Admin) once catalog finishes loading
+  useEffect(() => {
+    if (loadingProducts || products.length === 0) return
+    const validIds = new Set(products.map((p) => p.id))
+    setCart((prev) => {
+      const next = prev.filter((item) => validIds.has(item.productId))
+      return next.length === prev.length ? prev : next
+    })
+  }, [loadingProducts, products])
+
+  function addToCart(productId: string, size: string, color: string, image: string, quantity = 1): boolean {
     const prod = products.find((p) => p.id === productId)
-    if (!prod) return
+    if (!prod) return false
     if (prod.stock <= 0) {
       notify(`"${prod.name}" hiện tạm hết hàng.`, 'error')
-      return
+      return false
     }
+    const safeQty = Math.max(1, Math.floor(quantity))
     const key = `${productId}__${size}__${color}`
     const totalForProd = cart.filter((i) => i.productId === productId).reduce((s, i) => s + i.quantity, 0)
-    if (totalForProd + quantity > prod.stock) {
-      notify(`"${prod.name}" chỉ còn ${prod.stock} sản phẩm trong kho.`, 'error')
-      return
+    if (totalForProd + safeQty > prod.stock) {
+      notify(`"${prod.name}" chỉ còn ${prod.stock} sản phẩm trong kho (giỏ hàng đã có ${totalForProd}).`, 'error')
+      return false
     }
     setCart((prev) => {
       const existing = prev.find((i) => i.key === key)
       if (existing) {
-        return prev.map((i) => (i.key === key ? { ...i, quantity: i.quantity + quantity } : i))
+        return prev.map((i) => (i.key === key ? { ...i, quantity: i.quantity + safeQty } : i))
       }
-      return [...prev, { key, productId, size, color, image, quantity }]
+      return [...prev, { key, productId, size, color, image: image || '', quantity: safeQty }]
     })
     notify(`Đã thêm "${prod.name}" (${color} · ${size}) vào túi.`, 'gold')
     setCartOpen(true)
+    return true
   }
 
   function updateCartQty(key: string, quantity: number) {
-    if (quantity <= 0) {
+    const safeQty = Math.floor(quantity)
+    if (safeQty <= 0) {
       setCart((prev) => prev.filter((i) => i.key !== key))
       return
     }
     const target = cart.find((i) => i.key === key)
     if (!target) return
     const prod = products.find((p) => p.id === target.productId)
-    if (prod && quantity > prod.stock) {
-      notify(`"${prod.name}" chỉ còn tối đa ${prod.stock} sản phẩm trong kho.`, 'error')
-      return
+    if (prod) {
+      const otherVariantsQty = cart
+        .filter((i) => i.productId === target.productId && i.key !== key)
+        .reduce((s, i) => s + i.quantity, 0)
+      if (otherVariantsQty + safeQty > prod.stock) {
+        notify(`"${prod.name}" chỉ còn tối đa ${prod.stock} sản phẩm trong kho (tính chung mọi kích cỡ).`, 'error')
+        return
+      }
     }
-    setCart((prev) => prev.map((i) => (i.key === key ? { ...i, quantity } : i)))
+    setCart((prev) => prev.map((i) => (i.key === key ? { ...i, quantity: safeQty } : i)))
   }
 
   function removeFromCart(key: string) {
     setCart((prev) => prev.filter((i) => i.key !== key))
+  }
+
+  function restoreItemsToCart(items: { productId: string; size: string; color: string; image: string; quantity: number }[]) {
+    setCart((prev) => {
+      const next = [...prev]
+      for (const it of items) {
+        const key = `${it.productId}__${it.size}__${it.color}`
+        const idx = next.findIndex((x) => x.key === key)
+        if (idx >= 0) {
+          next[idx] = { ...next[idx], quantity: next[idx].quantity + it.quantity }
+        } else {
+          next.push({ key, productId: it.productId, size: it.size, color: it.color, image: it.image || '', quantity: it.quantity })
+        }
+      }
+      return next
+    })
   }
 
   function clearCart() {
@@ -267,6 +303,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   function logout() {
     setToken(null)
+    sessionStorage.removeItem('noire.pending_qr_order')
     setCurrentUser(null)
     setWishlist([])
     setMyOrders([])
@@ -320,12 +357,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   async function verifyOrderPayment(orderId: string, paymentToken?: string): Promise<Order> {
+    const headers: Record<string, string> = {}
+    if (paymentToken) headers['X-Payment-Token'] = paymentToken
     const updated = await apiRequest<Order>(`/api/orders/${orderId}/verify-payment`, {
       method: 'POST',
-      body: JSON.stringify({ paymentToken }),
+      headers,
+      body: JSON.stringify({}),
     })
     await reloadMyOrders()
     notify(`Xác nhận thanh toán thành công! Mã giao dịch ${updated.transactionId ?? ''}.`, 'gold')
+    return updated
+  }
+
+  async function cancelPendingOrder(orderId: string, paymentToken?: string): Promise<Order> {
+    const headers: Record<string, string> = {}
+    if (paymentToken) headers['X-Payment-Token'] = paymentToken
+    const updated = await apiRequest<Order>(`/api/orders/${orderId}/cancel-pending`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    })
+    await Promise.all([reloadCatalog(), reloadMyOrders()])
     return updated
   }
 
@@ -350,6 +402,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         addToCart,
         updateCartQty,
         removeFromCart,
+        restoreItemsToCart,
         clearCart,
         cartCount,
         cartSubtotal,
@@ -363,6 +416,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         validateDiscount,
         placeOrder,
         verifyOrderPayment,
+        cancelPendingOrder,
       }}
     >
       {children}

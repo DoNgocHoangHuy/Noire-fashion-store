@@ -1148,9 +1148,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding: 30px;
   box-shadow: var(--shadow-soft);
 }
-.field-lux { display: grid; gap: 7px; margin-bottom: 16px; }
-.field-lux label { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--stone); font-weight: 500; }
+.field-lux { display: grid; gap: 7px; margin-bottom: 16px; min-width: 0; }
+.field-lux label { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--stone); font-weight: 600; }
 .field-lux input, .field-lux select, .field-lux textarea {
+  width: 100%;
+  min-width: 0;
   height: 44px;
   padding: 0 14px;
   border-radius: var(--radius-md);
@@ -1161,7 +1163,39 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .field-lux textarea { height: auto; padding: 12px 14px; }
 .field-lux input:focus, .field-lux select:focus, .field-lux textarea:focus { border-color: var(--champagne); background: var(--white); }
-.form-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.form-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.checkout-card-box {
+  margin-top: 16px;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--ivory-soft);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.checkout-card-preview {
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #111111 0%, #2a241d 100%);
+  color: #F5F2EC;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.checkout-card-preview-num {
+  font-size: clamp(15px, 4.2vw, 19px);
+  letter-spacing: 0.12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.checkout-card-exp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
 
 /* ---------- Awwwards Edge-to-Edge Luxury Atelier Auth ---------- */
 .auth-stage {
@@ -2688,6 +2722,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .newsletter-form { flex-direction: column; }
   .form-2 { grid-template-columns: 1fr; }
   .qr-pay-grid { grid-template-columns: 1fr !important; }
+  .panel-box { padding: 20px 16px; }
+  .checkout-card-box { padding: 14px; }
+  .toast-wrap { top: 74px; bottom: auto; right: 12px; left: 12px; }
+  .toast-lux { max-width: none; }
   .gallery-main { max-height: 62vh; }
   .mobile-sticky-atc { display: flex; }
   .page-detail-pad { padding-bottom: 112px !important; }

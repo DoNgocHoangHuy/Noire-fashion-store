@@ -1,21 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { AlertCircle, Check, CheckCircle2, Clock, Copy, CreditCard, Gift, QrCode, ShieldCheck, Truck } from 'lucide-react'
+import { AlertCircle, Check, CheckCircle2, Clock, Copy, CreditCard, Gift, QrCode, ShieldCheck, Tag, Truck, XCircle } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
+import { VN_PROVINCES } from '../data/vnProvinces'
 import type { Order } from '../types'
 
 const PENDING_QR_KEY = 'noire.pending_qr_order'
-
-const VN_PROVINCES = [
-  'Quảng Ngãi', 'TP. Hồ Chí Minh', 'Hà Nội', 'Đà Nẵng', 'Hải Phòng', 'Cần Thơ',
-  'Bình Dương', 'Đồng Nai', 'Khánh Hòa', 'Thừa Thiên Huế', 'Quảng Ninh',
-  'Bà Rịa – Vũng Tàu', 'Nghệ An', 'Thanh Hóa', 'Lâm Đồng', 'Bắc Ninh',
-  'Hưng Yên', 'Vĩnh Phúc', 'Hải Dương', 'Thái Nguyên', 'Long An',
-  'Tiền Giang', 'An Giang', 'Kiên Giang', 'Đắk Lắk', 'Gia Lai',
-]
 
 function formatCardNumber(raw: string): string {
   return raw.replace(/\D/g, '').slice(0, 16).replace(/(.{4})/g, '$1 ').trim()
@@ -28,15 +21,63 @@ function formatExpiry(raw: string): string {
 
 function isValidVnPhone(phone: string): boolean {
   const digits = phone.replace(/[\s.-]/g, '')
-  return /^(0|\+84)[35789]\d{8}$/.test(digits)
+  return /^(0|\+84)([35789]\d{8}|2\d{8,9})$/.test(digits)
+}
+
+function passesLuhn(digits: string): boolean {
+  if (!/^\d{16}$/.test(digits)) return false
+  if (/^0+$/.test(digits)) return false
+  let sum = 0
+  let doubleNext = false
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = Number(digits[i])
+    if (doubleNext) {
+      n *= 2
+      if (n > 9) n -= 9
+    }
+    sum += n
+    doubleNext = !doubleNext
+  }
+  return sum % 10 === 0
+}
+
+function isValidCardExpiry(mmYY: string): { valid: boolean; reason?: string } {
+  const m = mmYY.match(/^(\d{2})\/(\d{2})$/)
+  if (!m) return { valid: false, reason: 'Ngày hết hạn thẻ phải theo định dạng MM/YY (ví dụ 12/29).' }
+  const month = Number(m[1])
+  const year = 2000 + Number(m[2])
+  if (month < 1 || month > 12) {
+    return { valid: false, reason: 'Tháng hết hạn thẻ không hợp lệ (chỉ từ 01 đến 12).' }
+  }
+  const now = new Date()
+  const curYear = now.getFullYear()
+  const curMonth = now.getMonth() + 1
+  if (year < curYear || (year === curYear && month < curMonth)) {
+    return { valid: false, reason: 'Thẻ thanh toán đã hết hạn.' }
+  }
+  return { valid: true }
+}
+
+function remainingSeconds(expiresAt?: string): number {
+  if (!expiresAt) return 0
+  const diff = Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000)
+  return Math.max(0, diff)
 }
 
 export function Checkout() {
-  const { cart, products, cartSubtotal, currentUser, validateDiscount, placeOrder, verifyOrderPayment, notify } = useStore()
-  const [params] = useSearchParams()
-  const [promoCode, setPromoCode] = useState(params.get('promo') ?? '')
+  const {
+    cart, products, loadingProducts, cartSubtotal, currentUser,
+    validateDiscount, placeOrder, verifyOrderPayment, cancelPendingOrder, restoreItemsToCart, notify,
+  } = useStore()
+  const [params, setParams] = useSearchParams()
+  const initialPromo = params.get('promo') ?? ''
+  const resumeOrderId = params.get('resumeOrder') ?? ''
+
+  const [promoInput, setPromoInput] = useState(initialPromo)
+  const [appliedPromo, setAppliedPromo] = useState(initialPromo)
   const [discountAmount, setDiscountAmount] = useState(0)
   const [promoError, setPromoError] = useState('')
+  const [checkingPromo, setCheckingPromo] = useState(false)
 
   const [fullName, setFullName] = useState(currentUser?.fullName ?? '')
   const [email, setEmail] = useState(currentUser?.email ?? '')
@@ -44,7 +85,9 @@ export function Checkout() {
   const [street, setStreet] = useState(currentUser?.address ?? '')
   const [ward, setWard] = useState('')
   const [district, setDistrict] = useState('')
-  const [city, setCity] = useState(currentUser?.city ?? 'TP. Hồ Chí Minh')
+  const [city, setCity] = useState<string>(
+    currentUser?.city && (VN_PROVINCES as readonly string[]).includes(currentUser.city) ? currentUser.city : 'Quảng Ngãi',
+  )
   const [deliverySlot, setDeliverySlot] = useState('Sáng (08:30 – 12:00)')
   const [giftWrap, setGiftWrap] = useState(true)
 
@@ -54,80 +97,130 @@ export function Checkout() {
   const [cardExpiry, setCardExpiry] = useState('')
   const [cardCvv, setCardCvv] = useState('')
 
+  const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [verifyingQr, setVerifyingQr] = useState(false)
+  const [cancellingQr, setCancellingQr] = useState(false)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const [secondsLeft, setSecondsLeft] = useState(15 * 60)
   const [activeOrder, setActiveOrder] = useState<Order | null>(null)
   const [paymentToken, setPaymentToken] = useState<string | undefined>(undefined)
+  const [secondsLeft, setSecondsLeft] = useState(0)
 
-  // Auto-fill checkout fields if user logs in after opening Checkout
+  const resolvedRows = cart
+    .map((item) => ({ item, prod: products.find((p) => p.id === item.productId) }))
+    .filter((r): r is { item: (typeof cart)[number]; prod: NonNullable<(typeof products)[number]> } => Boolean(r.prod))
+
+  // Auto-fill checkout fields when user profile loads (smart split avoids duplicating district/ward)
   useEffect(() => {
     if (!currentUser) return
     setFullName((v) => v || currentUser.fullName)
     setEmail((v) => v || currentUser.email)
     setPhone((v) => v || currentUser.phone)
-    setStreet((v) => v || currentUser.address)
-    if (currentUser.city && VN_PROVINCES.includes(currentUser.city)) {
+    if (currentUser.address) {
+      setStreet((prev) => {
+        if (prev) return prev
+        const parts = currentUser.address.split(',').map((s) => s.trim()).filter(Boolean)
+        if (parts.length >= 3) {
+          setWard((w) => w || parts[1])
+          setDistrict((d) => d || parts[2])
+          return parts[0]
+        }
+        if (parts.length === 2) {
+          setDistrict((d) => d || parts[1])
+          return parts[0]
+        }
+        return currentUser.address
+      })
+    }
+    if (currentUser.city && (VN_PROVINCES as readonly string[]).includes(currentUser.city)) {
       setCity(currentUser.city)
     }
   }, [currentUser])
 
-  // Restore pending QR payment session across page reload
+  // Restore pending QR payment session (or ?resumeOrder=<id> from Account order history) using X-Payment-Token header
   useEffect(() => {
+    const activeScope = currentUser?.id ?? 'guest'
+
+    if (resumeOrderId) {
+      apiRequest<Order>(`/api/orders/${encodeURIComponent(resumeOrderId)}`)
+        .then((ord) => {
+          setActiveOrder(ord)
+          setPaymentToken(ord.paymentToken)
+          setSecondsLeft(remainingSeconds(ord.vietQr?.expiresAt))
+        })
+        .catch((err) => {
+          notify(err instanceof Error ? err.message : 'Không thể tải phiên thanh toán.', 'error')
+          const next = new URLSearchParams(params)
+          next.delete('resumeOrder')
+          setParams(next, { replace: true })
+        })
+      return
+    }
+
     const savedRaw = sessionStorage.getItem(PENDING_QR_KEY)
     if (!savedRaw) return
     try {
-      const saved = JSON.parse(savedRaw) as { orderId: string; token?: string }
+      const saved = JSON.parse(savedRaw) as { orderId: string; token?: string; scope?: string }
       if (!saved.orderId) return
-      apiRequest<Order>(`/api/orders/${saved.orderId}${saved.token ? `?token=${encodeURIComponent(saved.token)}` : ''}`)
+      // Never restore another user's pending QR session
+      if (saved.scope && saved.scope !== activeScope) {
+        sessionStorage.removeItem(PENDING_QR_KEY)
+        return
+      }
+      const headers: Record<string, string> = {}
+      if (saved.token) headers['X-Payment-Token'] = saved.token
+      apiRequest<Order>(`/api/orders/${encodeURIComponent(saved.orderId)}`, { headers })
         .then((ord) => {
-          setActiveOrder(ord)
-          setPaymentToken(saved.token ?? ord.paymentToken)
           if (ord.paymentStatus === 'Paid' || ord.status === 'Cancelled') {
             sessionStorage.removeItem(PENDING_QR_KEY)
+            return
           }
+          setActiveOrder(ord)
+          setPaymentToken(saved.token ?? ord.paymentToken)
+          setSecondsLeft(remainingSeconds(ord.vietQr?.expiresAt))
         })
         .catch(() => sessionStorage.removeItem(PENDING_QR_KEY))
     } catch {
       sessionStorage.removeItem(PENDING_QR_KEY)
     }
-  }, [])
+  }, [currentUser?.id, resumeOrderId])
 
-  // Validate promo code with clear inline error feedback
+  // Validate applied promo whenever appliedPromo or cartSubtotal changes
   useEffect(() => {
-    if (!promoCode.trim()) {
+    if (!appliedPromo.trim()) {
       setDiscountAmount(0)
       setPromoError('')
       return
     }
-    const t = window.setTimeout(() => {
-      void validateDiscount(promoCode, cartSubtotal)
-        .then((res) => {
-          if (res.error) {
-            setPromoError(res.error)
-            setDiscountAmount(0)
-          } else {
-            setPromoError('')
-            setDiscountAmount(res.amount)
-          }
-        })
-        .catch(() => {
+    let active = true
+    setCheckingPromo(true)
+    validateDiscount(appliedPromo, cartSubtotal)
+      .then((res) => {
+        if (!active) return
+        if (res.error) {
+          setPromoError(res.error)
+          setDiscountAmount(0)
+        } else {
+          setPromoError('')
+          setDiscountAmount(res.amount)
+        }
+      })
+      .catch(() => {
+        if (active) {
           setPromoError('Không thể kiểm tra mã giảm giá.')
           setDiscountAmount(0)
-        })
-    }, 260)
-    return () => window.clearTimeout(t)
-  }, [promoCode, cartSubtotal, validateDiscount])
+        }
+      })
+      .finally(() => {
+        if (active) setCheckingPromo(false)
+      })
+    return () => { active = false }
+  }, [appliedPromo, cartSubtotal, validateDiscount])
 
-  // Compute remaining seconds from server expiresAt so countdown persists across reloads
+  // Keep QR countdown synced with server expiresAt every second
   useEffect(() => {
     if (!activeOrder || activeOrder.paymentMethod !== 'BankTransfer' || activeOrder.paymentStatus === 'Paid' || !activeOrder.vietQr) return
-    const expiresMs = new Date(activeOrder.vietQr.expiresAt).getTime()
-    const syncRemaining = () => {
-      const diff = Math.max(0, Math.floor((expiresMs - Date.now()) / 1000))
-      setSecondsLeft(diff)
-    }
+    const syncRemaining = () => setSecondsLeft(remainingSeconds(activeOrder.vietQr?.expiresAt))
     syncRemaining()
     const id = window.setInterval(syncRemaining, 1000)
     return () => window.clearInterval(id)
@@ -143,50 +236,134 @@ export function Checkout() {
     window.setTimeout(() => setCopiedKey(null), 1800)
   }
 
+  async function handleApplyPromo() {
+    const trimmed = promoInput.trim()
+    if (!trimmed) {
+      setAppliedPromo('')
+      setDiscountAmount(0)
+      setPromoError('')
+      return
+    }
+    setCheckingPromo(true)
+    try {
+      const res = await validateDiscount(trimmed, cartSubtotal)
+      if (res.error) {
+        setPromoError(res.error)
+        setAppliedPromo('')
+        setDiscountAmount(0)
+      } else if (res.discount) {
+        setPromoError('')
+        setAppliedPromo(res.discount.code)
+        setPromoInput(res.discount.code)
+        setDiscountAmount(res.amount)
+      }
+    } catch {
+      setPromoError('Không thể kiểm tra mã ưu đãi lúc này.')
+    } finally {
+      setCheckingPromo(false)
+    }
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (cart.length === 0) return
+    setFormError('')
+    if (resolvedRows.length === 0) return
 
     if (!isValidVnPhone(phone)) {
-      notify('Số điện thoại không hợp lệ (cần 10 chữ số Việt Nam, ví dụ 0912345678).', 'error')
+      const msg = 'Số điện thoại không hợp lệ (nhập số di động hoặc máy bàn Việt Nam, ví dụ 0912345678).'
+      setFormError(msg)
+      notify(msg, 'error')
       return
     }
-    if (promoCode.trim() && promoError) {
-      notify(promoError, 'error')
-      return
+
+    // Synchronously validate typed promo input before submitting (prevents any race condition)
+    let finalPromo = ''
+    if (promoInput.trim()) {
+      const check = await validateDiscount(promoInput.trim(), cartSubtotal).catch(() => ({
+        discount: null,
+        amount: 0,
+        error: 'Không thể kiểm tra mã giảm giá.',
+      }))
+      if (check.error) {
+        setPromoError(check.error)
+        setFormError(check.error)
+        notify(check.error, 'error')
+        return
+      }
+      finalPromo = check.discount?.code ?? ''
+      setAppliedPromo(finalPromo)
+      setDiscountAmount(check.amount)
+      setPromoError('')
     }
+
     if (paymentMethod === 'Card') {
       const digits = cardNumber.replace(/\D/g, '')
-      if (digits.length < 16 || !cardName.trim() || cardExpiry.length < 5 || cardCvv.length < 3) {
-        notify('Vui lòng nhập đầy đủ số thẻ 16 chữ số, tên chủ thẻ, ngày hết hạn và mã CVV.', 'error')
+      if (!passesLuhn(digits)) {
+        const msg = 'Số thẻ không hợp lệ (cần đủ 16 chữ số hợp chuẩn; bạn có thể bấm "Điền thẻ test").'
+        setFormError(msg)
+        notify(msg, 'error')
+        return
+      }
+      if (cardName.trim().length < 2) {
+        const msg = 'Vui lòng nhập tên chủ thẻ.'
+        setFormError(msg)
+        notify(msg, 'error')
+        return
+      }
+      const expCheck = isValidCardExpiry(cardExpiry)
+      if (!expCheck.valid) {
+        setFormError(expCheck.reason || 'Ngày hết hạn thẻ không hợp lệ.')
+        notify(expCheck.reason || 'Ngày hết hạn thẻ không hợp lệ.', 'error')
+        return
+      }
+      if (!/^\d{3,4}$/.test(cardCvv)) {
+        const msg = 'Mã CVV phải gồm 3 hoặc 4 chữ số.'
+        setFormError(msg)
+        notify(msg, 'error')
         return
       }
     }
 
-    const fullAddress = [street.trim(), ward.trim(), district.trim()].filter(Boolean).join(', ')
+    // Deduplicate address parts cleanly
+    const addressParts: string[] = []
+    for (const part of [street.trim(), ward.trim(), district.trim()]) {
+      if (!part) continue
+      const normPart = part.toLowerCase()
+      if (!addressParts.some((existing) => existing.toLowerCase().includes(normPart))) {
+        addressParts.push(part)
+      }
+    }
+    const fullAddress = addressParts.join(', ')
+
     setSubmitting(true)
     try {
       const order = await placeOrder({
-        customerName: fullName,
-        customerEmail: email,
-        customerPhone: phone,
+        customerName: fullName.trim(),
+        customerEmail: email.trim(),
+        customerPhone: phone.trim(),
         address: fullAddress,
         city,
         paymentMethod,
-        promoCode: promoError ? '' : promoCode,
+        promoCode: finalPromo,
         deliverySlot,
         giftWrap,
-        cardLast4: cardNumber.replace(/\D/g, '').slice(-4),
+        cardLast4: paymentMethod === 'Card' ? cardNumber.replace(/\D/g, '').slice(-4) : undefined,
       })
       setActiveOrder(order)
       setPaymentToken(order.paymentToken)
+      setSecondsLeft(remainingSeconds(order.vietQr?.expiresAt))
       if (order.paymentMethod === 'BankTransfer' && order.paymentStatus !== 'Paid') {
-        sessionStorage.setItem(PENDING_QR_KEY, JSON.stringify({ orderId: order.id, token: order.paymentToken }))
+        sessionStorage.setItem(
+          PENDING_QR_KEY,
+          JSON.stringify({ orderId: order.id, token: order.paymentToken, scope: currentUser?.id ?? 'guest' }),
+        )
       } else {
         sessionStorage.removeItem(PENDING_QR_KEY)
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Đặt hàng thất bại.', 'error')
+      const msg = err instanceof Error ? err.message : 'Đặt hàng thất bại.'
+      setFormError(msg)
+      notify(msg, 'error')
     } finally {
       setSubmitting(false)
     }
@@ -206,8 +383,42 @@ export function Checkout() {
     }
   }
 
-  // Step 2A: QR Payment Gate (persists across reload + enforces 15m expiry + clearly marked Sandbox)
-  if (activeOrder && activeOrder.paymentMethod === 'BankTransfer' && activeOrder.paymentStatus !== 'Paid' && activeOrder.vietQr) {
+  async function handleCancelPendingQr(restoreCart: boolean) {
+    if (!activeOrder) return
+    setCancellingQr(true)
+    const itemsToRestore = activeOrder.items.map((it) => ({
+      productId: it.productId,
+      size: it.size,
+      color: it.color,
+      image: it.image,
+      quantity: it.quantity,
+    }))
+    try {
+      await cancelPendingOrder(activeOrder.id, paymentToken)
+      sessionStorage.removeItem(PENDING_QR_KEY)
+      if (restoreCart && itemsToRestore.length > 0) {
+        restoreItemsToCart(itemsToRestore)
+      }
+      setActiveOrder(null)
+      setPaymentToken(undefined)
+      const next = new URLSearchParams(params)
+      next.delete('resumeOrder')
+      setParams(next, { replace: true })
+      notify(
+        restoreCart
+          ? 'Đã huỷ phiên QR, hoàn tồn kho và khôi phục lại giỏ hàng để bạn chọn lại.'
+          : 'Đã huỷ đơn hàng chờ thanh toán và hoàn tồn kho.',
+        'gold',
+      )
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể huỷ phiên thanh toán.', 'error')
+    } finally {
+      setCancellingQr(false)
+    }
+  }
+
+  // Step 2A: QR Payment Gate (persists across reload + enforces 15m expiry + allows cancelling & restoring cart)
+  if (activeOrder && activeOrder.paymentMethod === 'BankTransfer' && activeOrder.paymentStatus === 'Unpaid' && activeOrder.status !== 'Cancelled' && activeOrder.vietQr) {
     const qr = activeOrder.vietQr
     const expired = secondsLeft <= 0
     const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0')
@@ -216,7 +427,7 @@ export function Checkout() {
     return (
       <div className="page-offset" style={{ paddingBottom: 88 }}>
         <div className="container" style={{ maxWidth: 880 }}>
-          <div className="panel-box" style={{ padding: '36px 32px' }}>
+          <div className="panel-box" style={{ padding: '32px 26px' }}>
             {qr.isSandbox && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderRadius: 10, background: 'rgba(180,154,112,0.16)', color: 'var(--charcoal)', fontSize: 13, marginBottom: 22 }}>
                 <AlertCircle size={18} color="#785f36" style={{ flexShrink: 0 }} />
@@ -248,7 +459,7 @@ export function Checkout() {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 300px) 1fr', gap: 32, alignItems: 'center' }} className="qr-pay-grid">
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 290px) 1fr', gap: 28, alignItems: 'center' }} className="qr-pay-grid">
               <div style={{ background: '#ffffff', padding: 14, borderRadius: 14, border: '1px solid var(--line-strong)', textAlign: 'center' }}>
                 <img
                   src={qr.qrUrl}
@@ -257,22 +468,22 @@ export function Checkout() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gap: 14 }}>
+              <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
                 <div style={{ padding: 18, borderRadius: 12, background: 'var(--ivory-soft)', border: '1px solid var(--line)', display: 'grid', gap: 12 }}>
                   <div>
                     <div className="muted" style={{ fontSize: 12 }}>Đơn vị thụ hưởng</div>
                     <strong>{qr.bankName}</strong>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                    <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ minWidth: 0 }}>
                       <div className="muted" style={{ fontSize: 12 }}>Mã tài khoản</div>
-                      <strong className="num" style={{ fontSize: 15 }}>{qr.accountNo}</strong>
+                      <strong className="num" style={{ fontSize: 15, wordBreak: 'break-all' }}>{qr.accountNo}</strong>
                     </div>
                     <button type="button" className="btn-lux outline sm" onClick={() => copyValue('acc', qr.accountNo)}>
                       {copiedKey === 'acc' ? <Check size={13} /> : <Copy size={13} />} Sao chép
                     </button>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <div>
                       <div className="muted" style={{ fontSize: 12 }}>Số tiền</div>
                       <strong className="num" style={{ fontSize: 18, color: 'var(--champagne-dark)' }}>{formatVnd(qr.amount)}</strong>
@@ -281,7 +492,7 @@ export function Checkout() {
                       {copiedKey === 'amt' ? <Check size={13} /> : <Copy size={13} />} Sao chép
                     </button>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <div>
                       <div className="muted" style={{ fontSize: 12 }}>Nội dung chuyển khoản</div>
                       <strong className="num">{qr.transferMemo}</strong>
@@ -295,23 +506,33 @@ export function Checkout() {
                 {expired ? (
                   <button
                     type="button"
-                    className="btn-lux outline full"
-                    onClick={() => {
-                      sessionStorage.removeItem(PENDING_QR_KEY)
-                      setActiveOrder(null)
-                    }}
+                    className="btn-lux full"
+                    disabled={cancellingQr}
+                    onClick={() => void handleCancelPendingQr(true)}
                   >
-                    Phiên thanh toán đã hết hạn — Quay lại đặt đơn mới
+                    {cancellingQr ? 'Đang hoàn giỏ hàng…' : 'Phiên hết hạn — Huỷ đơn & khôi phục giỏ hàng'}
                   </button>
                 ) : (
-                  <button type="button" className="btn-lux full" disabled={verifyingQr || expired} onClick={() => void handleVerifyQr()}>
-                    <CheckCircle2 size={16} />
-                    {verifyingQr
-                      ? 'Đang xác nhận giao dịch…'
-                      : qr.isSandbox
-                        ? 'Mô phỏng xác nhận đã thanh toán (Demo)'
-                        : 'Tôi đã chuyển khoản — Xác nhận ngay'}
-                  </button>
+                  <>
+                    {qr.isSandbox ? (
+                      <button type="button" className="btn-lux full" disabled={verifyingQr || expired} onClick={() => void handleVerifyQr()}>
+                        <CheckCircle2 size={16} />
+                        {verifyingQr ? 'Đang xác nhận giao dịch…' : 'Mô phỏng xác nhận đã thanh toán (Demo)'}
+                      </button>
+                    ) : (
+                      <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--ivory-soft)', border: '1px solid var(--line)', fontSize: 13, color: 'var(--stone)', lineHeight: 1.6 }}>
+                        Sau khi chuyển khoản đúng số tiền và nội dung <strong>{qr.transferMemo}</strong>, cửa hàng sẽ đối soát ngân hàng và cập nhật trạng thái đơn hàng của bạn.
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-lux outline full sm"
+                      disabled={cancellingQr}
+                      onClick={() => void handleCancelPendingQr(true)}
+                    >
+                      <XCircle size={14} /> {cancellingQr ? 'Đang huỷ…' : 'Huỷ phiên QR & chọn phương thức khác'}
+                    </button>
+                  </>
                 )}
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--stone)', justifyContent: 'center' }}>
@@ -325,13 +546,14 @@ export function Checkout() {
     )
   }
 
-  // Step 2B: Confirmed Order & E-Receipt
+  // Step 2B: Confirmed Order & Detailed E-Receipt
   if (activeOrder) {
+    const isDemoTxn = Boolean(activeOrder.transactionId?.startsWith('DEMO-'))
     return (
       <div className="page-offset" style={{ paddingBottom: 88 }}>
         <div className="container" style={{ maxWidth: 680 }}>
-          <div className="panel-box" style={{ padding: '44px 32px' }}>
-            <div style={{ textAlign: 'center', marginBottom: 26 }}>
+          <div className="panel-box" style={{ padding: '40px 28px' }}>
+            <div style={{ textAlign: 'center', marginBottom: 24 }}>
               <CheckCircle2 size={46} color="#785f36" strokeWidth={1.5} style={{ margin: '0 auto 14px' }} />
               <span className="eyebrow">Biên lai điện tử · NOIRÉ</span>
               <h1 className="serif" style={{ fontSize: 34, margin: '8px 0 10px' }}>
@@ -342,22 +564,56 @@ export function Checkout() {
               </p>
             </div>
 
-            <div style={{ padding: 20, borderRadius: 12, background: 'var(--ivory-soft)', border: '1px solid var(--line)', display: 'grid', gap: 10, fontSize: 13.5, marginBottom: 26 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="muted">Mã đơn hàng</span><strong className="num">{activeOrder.code}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            {isDemoTxn && (
+              <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(180,154,112,0.16)', fontSize: 12.5, color: 'var(--charcoal)', marginBottom: 18 }}>
+                Giao dịch được xử lý ở <strong>chế độ thử nghiệm (Demo)</strong> — không phát sinh trừ tiền thật.
+              </div>
+            )}
+
+            <div style={{ padding: 20, borderRadius: 12, background: 'var(--ivory-soft)', border: '1px solid var(--line)', display: 'grid', gap: 10, fontSize: 13.5, marginBottom: 20 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}><span className="muted">Mã đơn hàng</span><strong className="num">{activeOrder.code}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
                 <span className="muted">Trạng thái thanh toán</span>
                 <span className={`status-pill${activeOrder.paymentStatus === 'Paid' ? ' green' : ' gold'}`}>
-                  {activeOrder.paymentStatus === 'Paid' ? 'Đã thanh toán' : 'Thanh toán khi nhận hàng (COD)'}
+                  {activeOrder.paymentStatus === 'Paid'
+                    ? isDemoTxn ? 'Đã thanh toán (Demo)' : 'Đã thanh toán'
+                    : 'Thanh toán khi nhận hàng (COD)'}
                 </span>
               </div>
               {activeOrder.transactionId && (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="muted">Mã giao dịch</span><strong className="num">{activeOrder.transactionId}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}><span className="muted">Mã giao dịch</span><strong className="num">{activeOrder.transactionId}</strong></div>
               )}
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="muted">Khung giờ giao dự kiến</span><strong>{activeOrder.deliverySlot}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="muted">Địa chỉ giao nhận</span><strong>{activeOrder.address}, {activeOrder.city}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 10, borderTop: '1px solid var(--line)', fontSize: 16 }}>
-                <span>Tổng giá trị</span>
-                <strong className="num">{formatVnd(activeOrder.total)}</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}><span className="muted">Khung giờ giao dự kiến</span><strong>{activeOrder.deliverySlot}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, textAlign: 'right' }}><span className="muted" style={{ flexShrink: 0 }}>Địa chỉ giao nhận</span><strong>{activeOrder.address}, {activeOrder.city}</strong></div>
+            </div>
+
+            <div style={{ padding: 20, borderRadius: 12, border: '1px solid var(--line)', display: 'grid', gap: 10, fontSize: 13.5, marginBottom: 26 }}>
+              <div className="eyebrow" style={{ color: 'var(--stone)', marginBottom: 2 }}>Sản phẩm đã đặt ({activeOrder.items.length})</div>
+              {activeOrder.items.map((it, idx) => (
+                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <span>{it.name} <span className="muted">(Cỡ {it.size} · {it.color}) × {it.quantity}</span></span>
+                  <strong className="num" style={{ flexShrink: 0 }}>{formatVnd(it.price * it.quantity)}</strong>
+                </div>
+              ))}
+              <div style={{ paddingTop: 10, borderTop: '1px solid var(--line)', display: 'grid', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span className="muted">Tạm tính</span>
+                  <span className="num">{formatVnd(activeOrder.subtotal)}</span>
+                </div>
+                {activeOrder.discountAmount > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--champagne-dark)' }}>
+                    <span>Ưu đãi {activeOrder.promoCode ? `(${activeOrder.promoCode})` : ''}</span>
+                    <span className="num">-{formatVnd(activeOrder.discountAmount)}</span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span className="muted">Phí vận chuyển</span>
+                  <span className="num">{activeOrder.shippingFee === 0 ? 'Miễn phí' : formatVnd(activeOrder.shippingFee)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 8, borderTop: '1px solid var(--line)', fontSize: 16, fontWeight: 600 }}>
+                  <span>Tổng thanh toán</span>
+                  <strong className="num">{formatVnd(activeOrder.total)}</strong>
+                </div>
               </div>
             </div>
 
@@ -381,14 +637,24 @@ export function Checkout() {
           <h1>Thanh toán đơn hàng</h1>
         </div>
 
-        {cart.length === 0 ? (
+        {loadingProducts && cart.length > 0 && resolvedRows.length === 0 ? (
+          <div className="panel-box" style={{ textAlign: 'center', padding: '64px 24px' }}>
+            <p className="muted" style={{ margin: 0 }}>Đang đồng bộ thông tin đơn hàng…</p>
+          </div>
+        ) : resolvedRows.length === 0 ? (
           <div className="panel-box" style={{ textAlign: 'center', padding: '64px 24px' }}>
             <p className="muted" style={{ marginBottom: 20 }}>Giỏ hàng đang trống. Vui lòng chọn trang phục trước khi thanh toán.</p>
             <Link to="/shop" className="btn-lux">Quay lại cửa hàng</Link>
           </div>
         ) : (
           <form className="two-col" onSubmit={(e) => void handleSubmit(e)}>
-            <div className="panel-box">
+            <div className="panel-box" style={{ minWidth: 0 }}>
+              {formError && (
+                <div role="alert" style={{ padding: '12px 14px', borderRadius: 8, background: 'rgba(185,28,28,0.08)', color: '#991b1b', fontSize: 13, marginBottom: 20 }}>
+                  {formError}
+                </div>
+              )}
+
               <h3 className="serif" style={{ fontSize: 22, margin: '0 0 20px' }}>1. Thông tin giao nhận</h3>
               <div className="form-2">
                 <div className="field-lux">
@@ -397,7 +663,7 @@ export function Checkout() {
                 </div>
                 <div className="field-lux">
                   <label htmlFor="ck-phone">Số điện thoại *</label>
-                  <input id="ck-phone" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0912345678" />
+                  <input id="ck-phone" type="tel" inputMode="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0912345678" />
                 </div>
               </div>
               <div className="field-lux">
@@ -413,17 +679,17 @@ export function Checkout() {
                 </div>
                 <div className="field-lux">
                   <label htmlFor="ck-district">Quận / Huyện *</label>
-                  <input id="ck-district" required value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="Quận 1 / Hoàn Kiếm" />
+                  <input id="ck-district" required value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="TP. Quảng Ngãi / Quận 1" />
                 </div>
               </div>
               <div className="form-2">
                 <div className="field-lux">
                   <label htmlFor="ck-ward">Phường / Xã *</label>
-                  <input id="ck-ward" required value={ward} onChange={(e) => setWard(e.target.value)} placeholder="Phường Bến Nghé" />
+                  <input id="ck-ward" required value={ward} onChange={(e) => setWard(e.target.value)} placeholder="Phường Lê Hồng Phong" />
                 </div>
                 <div className="field-lux">
                   <label htmlFor="ck-street">Số nhà, tên đường *</label>
-                  <input id="ck-street" required value={street} onChange={(e) => setStreet(e.target.value)} placeholder="88 Đồng Khởi" />
+                  <input id="ck-street" required value={street} onChange={(e) => setStreet(e.target.value)} placeholder="128 Quang Trung" />
                 </div>
               </div>
               <div className="form-2">
@@ -437,9 +703,9 @@ export function Checkout() {
                 </div>
                 <div className="field-lux" style={{ justifyContent: 'end' }}>
                   <label>Đóng gói quà tặng</label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 10, height: 44, cursor: 'pointer', fontSize: 13, color: 'var(--charcoal)', letterSpacing: 0, textTransform: 'none' }}>
-                    <input type="checkbox" checked={giftWrap} onChange={(e) => setGiftWrap(e.target.checked)} style={{ width: 16, height: 16 }} />
-                    <Gift size={15} color="#785f36" /> Hộp cứng &amp; túi vải bảo quản (Miễn phí)
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer', fontSize: 13, color: 'var(--charcoal)', letterSpacing: 0, textTransform: 'none' }}>
+                    <input type="checkbox" checked={giftWrap} onChange={(e) => setGiftWrap(e.target.checked)} style={{ width: 16, height: 16, flexShrink: 0 }} />
+                    <Gift size={15} color="#785f36" style={{ flexShrink: 0 }} /> Hộp cứng &amp; túi vải bảo quản (Miễn phí)
                   </label>
                 </div>
               </div>
@@ -464,8 +730,8 @@ export function Checkout() {
                       cursor: 'pointer',
                     }}
                   >
-                    <input type="radio" name="payment" checked={paymentMethod === key} onChange={() => setPaymentMethod(key)} />
-                    <IconComp size={18} color="#785f36" />
+                    <input type="radio" name="payment" checked={paymentMethod === key} onChange={() => { setPaymentMethod(key); setFormError('') }} />
+                    <IconComp size={18} color="#785f36" style={{ flexShrink: 0 }} />
                     <span style={{ fontWeight: paymentMethod === key ? 600 : 400 }}>{label}</span>
                   </label>
                 ))}
@@ -481,7 +747,7 @@ export function Checkout() {
               )}
 
               {paymentMethod === 'Card' && (
-                <div style={{ marginTop: 16, padding: 18, borderRadius: 14, background: 'var(--ivory-soft)', border: '1px solid var(--line)', display: 'grid', gap: 14 }}>
+                <div className="checkout-card-box">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12.5, color: 'var(--champagne-dark)' }}>
                     <span><strong>Chế độ thử nghiệm (Demo):</strong> Không trừ tiền thật — chỉ nhập dữ liệu thẻ mẫu.</span>
                     <button
@@ -492,39 +758,74 @@ export function Checkout() {
                         setCardName((fullName || 'NGUYEN HOANG NAM').toUpperCase())
                         setCardExpiry('12/29')
                         setCardCvv('123')
+                        setFormError('')
                       }}
                     >
                       Điền thẻ test
                     </button>
                   </div>
-                  <div style={{ padding: '18px 20px', borderRadius: 12, background: 'linear-gradient(135deg, #111111 0%, #2a241d 100%)', color: '#F5F2EC', display: 'grid', gap: 16 }}>
+                  <div className="checkout-card-preview">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 12, letterSpacing: '0.16em', color: '#B49A70' }}>DEMO TEST CARD</span>
+                      <span style={{ fontSize: 12, letterSpacing: '0.14em', color: '#B49A70' }}>DEMO TEST CARD</span>
                       <strong style={{ fontSize: 13 }}>{cardNumber.startsWith('5') ? 'MASTERCARD' : 'VISA'}</strong>
                     </div>
-                    <div className="num" style={{ fontSize: 19, letterSpacing: '0.14em' }}>{cardNumber || '•••• •••• •••• ••••'}</div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, opacity: 0.88 }}>
-                      <span>{cardName || 'TÊN CHỦ THẺ'}</span>
-                      <span className="num">EXP {cardExpiry || 'MM/YY'}</span>
+                    <div className="num checkout-card-preview-num">{cardNumber || '•••• •••• •••• ••••'}</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 12, opacity: 0.88 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cardName || 'TÊN CHỦ THẺ'}</span>
+                      <span className="num" style={{ flexShrink: 0 }}>EXP {cardExpiry || 'MM/YY'}</span>
                     </div>
                   </div>
                   <div className="field-lux" style={{ marginBottom: 0 }}>
-                    <label htmlFor="ck-card-num">Số thẻ (16 chữ số)</label>
-                    <input id="ck-card-num" value={cardNumber} onChange={(e) => setCardNumber(formatCardNumber(e.target.value))} placeholder="4242 4242 4242 4242" />
+                    <label htmlFor="ck-card-num">Số thẻ (16 chữ số) *</label>
+                    <input
+                      id="ck-card-num"
+                      required
+                      inputMode="numeric"
+                      maxLength={19}
+                      autoComplete="cc-number"
+                      value={cardNumber}
+                      onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
+                      placeholder="4242 4242 4242 4242"
+                    />
                   </div>
                   <div className="form-2">
                     <div className="field-lux" style={{ marginBottom: 0 }}>
-                      <label htmlFor="ck-card-name">Tên in trên thẻ</label>
-                      <input id="ck-card-name" value={cardName} onChange={(e) => setCardName(e.target.value.toUpperCase())} placeholder="NGUYEN HOANG NAM" />
+                      <label htmlFor="ck-card-name">Tên in trên thẻ *</label>
+                      <input
+                        id="ck-card-name"
+                        required
+                        autoComplete="cc-name"
+                        value={cardName}
+                        onChange={(e) => setCardName(e.target.value.toUpperCase())}
+                        placeholder="NGUYEN HOANG NAM"
+                      />
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div className="checkout-card-exp-grid">
                       <div className="field-lux" style={{ marginBottom: 0 }}>
-                        <label htmlFor="ck-card-exp">Hết hạn</label>
-                        <input id="ck-card-exp" value={cardExpiry} onChange={(e) => setCardExpiry(formatExpiry(e.target.value))} placeholder="MM/YY" />
+                        <label htmlFor="ck-card-exp">Hết hạn *</label>
+                        <input
+                          id="ck-card-exp"
+                          required
+                          inputMode="numeric"
+                          maxLength={5}
+                          autoComplete="cc-exp"
+                          value={cardExpiry}
+                          onChange={(e) => setCardExpiry(formatExpiry(e.target.value))}
+                          placeholder="MM/YY"
+                        />
                       </div>
                       <div className="field-lux" style={{ marginBottom: 0 }}>
-                        <label htmlFor="ck-card-cvv">CVV</label>
-                        <input id="ck-card-cvv" maxLength={4} value={cardCvv} onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))} placeholder="123" />
+                        <label htmlFor="ck-card-cvv">CVV *</label>
+                        <input
+                          id="ck-card-cvv"
+                          required
+                          inputMode="numeric"
+                          maxLength={4}
+                          autoComplete="cc-csc"
+                          value={cardCvv}
+                          onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))}
+                          placeholder="123"
+                        />
                       </div>
                     </div>
                   </div>
@@ -532,37 +833,63 @@ export function Checkout() {
               )}
             </div>
 
-            <div className="panel-box" style={{ display: 'grid', gap: 18 }}>
-              <h3 className="serif" style={{ fontSize: 22, margin: 0 }}>Đơn hàng ({cart.reduce((s, i) => s + i.quantity, 0)})</h3>
+            <div className="panel-box" style={{ display: 'grid', gap: 18, minWidth: 0 }}>
+              <h3 className="serif" style={{ fontSize: 22, margin: 0 }}>Đơn hàng ({resolvedRows.reduce((s, r) => s + r.item.quantity, 0)})</h3>
               <div style={{ display: 'grid', gap: 12 }}>
-                {cart.map((item) => {
-                  const p = products.find((x) => x.id === item.productId)
-                  if (!p) return null
-                  return (
-                    <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', fontSize: 13.5 }}>
-                      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                        {item.image || p.images[0] ? (
-                          <img src={item.image || p.images[0]} alt={p.name} style={{ width: 48, height: 62, objectFit: 'cover', borderRadius: 6 }} />
-                        ) : (
-                          <MediaPlaceholder compact style={{ width: 48, height: 62 }} />
-                        )}
-                        <div>
-                          <strong>{p.name}</strong>
-                          <div className="muted" style={{ fontSize: 12.5 }}>{item.color} · Cỡ {item.size} × {item.quantity}</div>
-                        </div>
+                {resolvedRows.map(({ item, prod: p }) => (
+                  <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', fontSize: 13.5 }}>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
+                      {item.image || p.images[0] ? (
+                        <img src={item.image || p.images[0]} alt={p.name} style={{ width: 48, height: 62, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }} />
+                      ) : (
+                        <MediaPlaceholder compact style={{ width: 48, height: 62, flexShrink: 0 }} />
+                      )}
+                      <div style={{ minWidth: 0 }}>
+                        <strong>{p.name}</strong>
+                        <div className="muted" style={{ fontSize: 12.5 }}>{item.color} · Cỡ {item.size} × {item.quantity}</div>
                       </div>
-                      <span className="num">{formatVnd(p.price * item.quantity)}</span>
                     </div>
-                  )
-                })}
+                    <span className="num" style={{ flexShrink: 0 }}>{formatVnd(p.price * item.quantity)}</span>
+                  </div>
+                ))}
               </div>
 
               <div className="field-lux" style={{ marginBottom: 0 }}>
-                <label htmlFor="ck-promo">Mã giảm giá (NOIRE10 · ATELIER500 · VIP20)</label>
-                <input id="ck-promo" value={promoCode} onChange={(e) => setPromoCode(e.target.value)} placeholder="Nhập mã ưu đãi..." />
+                <label htmlFor="ck-promo">Mã giảm giá</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    id="ck-promo"
+                    value={promoInput}
+                    onChange={(e) => {
+                      setPromoInput(e.target.value)
+                      if (!e.target.value.trim()) {
+                        setAppliedPromo('')
+                        setDiscountAmount(0)
+                        setPromoError('')
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        void handleApplyPromo()
+                      }
+                    }}
+                    placeholder="Nhập mã ưu đãi..."
+                    style={{ flex: 1, minWidth: 0 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn-lux sm"
+                    disabled={checkingPromo}
+                    style={{ height: 44, whiteSpace: 'nowrap', flexShrink: 0 }}
+                    onClick={() => void handleApplyPromo()}
+                  >
+                    <Tag size={13} /> {checkingPromo ? '…' : 'Áp dụng'}
+                  </button>
+                </div>
                 {promoError && <div style={{ fontSize: 12.5, color: '#991b1b', marginTop: 4 }}>{promoError}</div>}
                 {discountAmount > 0 && !promoError && (
-                  <div style={{ fontSize: 12.5, color: '#166534', marginTop: 4 }}>Áp dụng ưu đãi giảm {formatVnd(discountAmount)}.</div>
+                  <div style={{ fontSize: 12.5, color: '#166534', marginTop: 4 }}>Áp dụng mã {appliedPromo} giảm {formatVnd(discountAmount)}.</div>
                 )}
               </div>
 
@@ -573,7 +900,7 @@ export function Checkout() {
                 </div>
                 {discountAmount > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--champagne-dark)' }}>
-                    <span>Ưu đãi</span>
+                    <span>Ưu đãi ({appliedPromo})</span>
                     <span className="num">-{formatVnd(discountAmount)}</span>
                   </div>
                 )}

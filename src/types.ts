@@ -43,7 +43,7 @@ export interface CartItem {
 }
 
 export type OrderStatus = 'Pending' | 'Processing' | 'Shipping' | 'Delivered' | 'Cancelled'
-export type PaymentStatus = 'Unpaid' | 'Paid' | 'COD'
+export type PaymentStatus = 'Unpaid' | 'Paid' | 'COD' | 'Refunded' | 'Cancelled'
 
 export interface OrderItem {
   productId: string

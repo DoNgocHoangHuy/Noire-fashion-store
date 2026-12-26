@@ -7,11 +7,14 @@ import { useStore } from '../context/StoreContext'
 import { MediaPlaceholder } from './MediaBox'
 
 export function CartDrawer() {
-  const { cart, products, cartOpen, setCartOpen, cartSubtotal, updateCartQty, removeFromCart } = useStore()
+  const { cart, products, loadingProducts, cartOpen, setCartOpen, cartSubtotal, updateCartQty, removeFromCart } = useStore()
   const closeBtnRef = useRef<HTMLButtonElement>(null)
   const freeShipGoal = 2000000
   const remaining = Math.max(0, freeShipGoal - cartSubtotal)
   const progress = Math.min(100, Math.round((cartSubtotal / freeShipGoal) * 100))
+  const resolvedRows = cart
+    .map((item) => ({ item, prod: products.find((p) => p.id === item.productId) }))
+    .filter((r): r is { item: (typeof cart)[number]; prod: NonNullable<(typeof products)[number]> } => Boolean(r.prod))
 
   useEffect(() => {
     if (!cartOpen) return
@@ -68,7 +71,11 @@ export function CartDrawer() {
             </div>
 
             <div className="drawer-body">
-              {cart.length === 0 ? (
+              {loadingProducts && cart.length > 0 && resolvedRows.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '64px 16px', color: 'var(--stone)' }}>
+                  <p style={{ margin: 0 }}>Đang tải thông tin sản phẩm…</p>
+                </div>
+              ) : resolvedRows.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '64px 16px', color: 'var(--stone)' }}>
                   <ShoppingBag size={36} strokeWidth={1.2} style={{ margin: '0 auto 14px', opacity: 0.6 }} />
                   <p style={{ margin: '0 0 20px' }}>Túi mua sắm của bạn hiện đang trống.</p>
@@ -77,10 +84,11 @@ export function CartDrawer() {
                   </Link>
                 </div>
               ) : (
-                cart.map((item) => {
-                  const prod = products.find((p) => p.id === item.productId)
-                  if (!prod) return null
-                  const atMax = item.quantity >= prod.stock
+                resolvedRows.map(({ item, prod }) => {
+                  const totalForProd = cart
+                    .filter((i) => i.productId === item.productId)
+                    .reduce((s, i) => s + i.quantity, 0)
+                  const atMax = totalForProd >= prod.stock
                   return (
                     <div className="cart-row" key={item.key}>
                       {item.image || prod.images[0] ? (
@@ -88,7 +96,7 @@ export function CartDrawer() {
                       ) : (
                         <MediaPlaceholder compact style={{ width: 78, height: 100, borderRadius: 10 }} />
                       )}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                           <Link
                             to={`/product/${prod.slug}`}
@@ -101,7 +109,7 @@ export function CartDrawer() {
                           <button
                             type="button"
                             onClick={() => removeFromCart(item.key)}
-                            style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--stone)' }}
+                            style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--stone)', flexShrink: 0 }}
                             aria-label="Xoá sản phẩm"
                           >
                             <Trash2 size={15} />
@@ -121,7 +129,7 @@ export function CartDrawer() {
                               disabled={atMax}
                               onClick={() => updateCartQty(item.key, item.quantity + 1)}
                               aria-label="Tăng số lượng"
-                              title={atMax ? `Tối đa ${prod.stock} sản phẩm trong kho` : undefined}
+                              title={atMax ? `Kho chỉ còn tổng ${prod.stock} sản phẩm` : undefined}
                             >
                               <Plus size={12} />
                             </button>
@@ -135,7 +143,7 @@ export function CartDrawer() {
               )}
             </div>
 
-            {cart.length > 0 && (
+            {resolvedRows.length > 0 && (
               <div className="drawer-foot">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                   <span className="eyebrow" style={{ color: 'var(--stone)' }}>Tạm tính</span>
