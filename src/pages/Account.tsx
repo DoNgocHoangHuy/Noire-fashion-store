@@ -129,8 +129,8 @@ export function Account() {
         await register({ fullName, email, phone, password })
       } else if (resetStep === 'request') {
         const res = await forgotPassword(email)
-        setResetNotice(res.message)
-        if (res.demoResetCode) setResetCode(res.demoResetCode)
+        setResetNotice(`${res.message} Kiểm tra hộp thư (hoặc console server ở môi trường phát triển) để lấy mã 6 ký tự.`)
+        setResetCode('')
         setResetStep('confirm')
       } else {
         await resetPassword(email, resetCode, newPassword)

@@ -6,8 +6,31 @@ import { DatabaseSync } from 'node:sqlite'
 import bcrypt from 'bcryptjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const rootDir = path.resolve(__dirname, '..')
 const dataDir = path.join(__dirname, 'data')
 fs.mkdirSync(dataDir, { recursive: true })
+
+// Load .env from project root without external dependencies
+function loadEnvFile() {
+  const envPath = path.join(rootDir, '.env')
+  if (!fs.existsSync(envPath)) return
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/)
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const eq = line.indexOf('=')
+    if (eq <= 0) continue
+    const key = line.slice(0, eq).trim()
+    let val = line.slice(eq + 1).trim()
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1)
+    }
+    if (!(key in process.env) && val !== '') {
+      process.env[key] = val
+    }
+  }
+}
+loadEnvFile()
 
 export function getJwtSecret() {
   if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
@@ -165,7 +188,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS password_resets (
     token TEXT PRIMARY KEY,
     email TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
   );
 
   CREATE TABLE IF NOT EXISTS meta_migrations (
@@ -174,7 +198,7 @@ db.exec(`
   );
 `)
 
-// Ensure new payment & inquiry columns exist on older DB files
+// Ensure new payment, inquiry & password_resets columns exist on older DB files
 const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name)
 if (!orderCols.includes('payment_status')) db.exec("ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'COD'")
 if (!orderCols.includes('transaction_id')) db.exec('ALTER TABLE orders ADD COLUMN transaction_id TEXT')
@@ -184,6 +208,9 @@ if (!orderCols.includes('payment_token')) db.exec('ALTER TABLE orders ADD COLUMN
 
 const inqCols = db.prepare('PRAGMA table_info(contact_inquiries)').all().map((c) => c.name)
 if (!inqCols.includes('status')) db.exec("ALTER TABLE contact_inquiries ADD COLUMN status TEXT NOT NULL DEFAULT 'New'")
+
+const resetCols = db.prepare('PRAGMA table_info(password_resets)').all().map((c) => c.name)
+if (!resetCols.includes('attempts')) db.exec('ALTER TABLE password_resets ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0')
 
 function buildCatalog64() {
   // Helper to construct rich, distinct products per category with color-accurate verified images
@@ -387,16 +414,28 @@ function syncV3Catalog() {
       })
     }
 
-    // Seed users / discounts / sample orders if missing
+    // Seed sample users using passwords from environment variables (never hardcoded)
+    const SEED_ACCOUNTS = [
+      { id: 'u-admin', name: 'Trần Minh Quân', email: 'admin@noire-atelier.vn', envKey: 'SEED_ADMIN_PASSWORD', phone: '0255 382 8686', address: '128 Quang Trung, P. Lê Hồng Phong', city: 'Quảng Ngãi', role: 'Admin', tier: 'Atelier VIP', spent: 0, joined: '2025-02-14' },
+      { id: 'u-vip', name: 'Nguyễn Hoàng Nam', email: 'nam.nguyen@gmail.com', envKey: 'SEED_CUSTOMER_PASSWORD', phone: '0912 345 678', address: '15 Lý Thái Tổ, Hoàn Kiếm', city: 'Hà Nội', role: 'Customer', tier: 'Atelier VIP', spent: 18630000, joined: '2025-08-21' },
+      { id: 'u-staff', name: 'Lê Gia Bảo', email: 'stylist@noire-atelier.vn', envKey: 'SEED_STAFF_PASSWORD', phone: '0988 123 456', address: '42 Quang Trung, TP. Quảng Ngãi', city: 'Quảng Ngãi', role: 'Staff', tier: 'Member', spent: 0, joined: '2025-10-05' },
+    ]
     const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get().c
     if (userCount === 0) {
       const insertUser = db.prepare(`
         INSERT INTO users (id, full_name, email, password_hash, phone, address, city, role, tier, total_spent, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
-      insertUser.run('u-admin', 'Trần Minh Quân', 'admin@noire-atelier.vn', bcrypt.hashSync('Admin@2026', 10), '0909 888 999', '88 Đồng Khởi, Quận 1', 'TP. Hồ Chí Minh', 'Admin', 'Atelier VIP', 48200000, '2025-02-14')
-      insertUser.run('u-vip', 'Nguyễn Hoàng Nam', 'nam.nguyen@gmail.com', bcrypt.hashSync('Noire@2026', 10), '0912 345 678', '15 Lý Thái Tổ, Hoàn Kiếm', 'Hà Nội', 'Customer', 'Atelier VIP', 28600000, '2025-08-21')
-      insertUser.run('u-staff', 'Lê Gia Bảo', 'stylist@noire-atelier.vn', bcrypt.hashSync('Staff@2026', 10), '0988 123 456', '42 Lê Lợi, Hải Châu', 'Đà Nẵng', 'Staff', 'Member', 7900000, '2025-10-05')
+      const isProd = process.env.NODE_ENV === 'production'
+      for (const acc of SEED_ACCOUNTS) {
+        let rawPass = process.env[acc.envKey]?.trim() || ''
+        if (!rawPass) {
+          if (isProd) continue
+          rawPass = crypto.randomBytes(9).toString('base64url')
+          console.info(`[NOIRÉ Seed] Tạo mật khẩu dev cho ${acc.email} (${acc.role}): ${rawPass}`)
+        }
+        insertUser.run(acc.id, acc.name, acc.email, bcrypt.hashSync(rawPass, 10), acc.phone, acc.address, acc.city, acc.role, acc.tier, acc.spent, acc.joined)
+      }
     }
 
     const discCount = db.prepare('SELECT COUNT(*) AS c FROM discounts').get().c
@@ -475,6 +514,38 @@ function syncV4AuditFixes() {
 }
 
 syncV4AuditFixes()
+
+function syncSeedPasswordsFromEnv() {
+  const isProd = process.env.NODE_ENV === 'production'
+  const mapped = [
+    { id: 'u-admin', email: 'admin@noire-atelier.vn', role: 'Admin', envKey: 'SEED_ADMIN_PASSWORD' },
+    { id: 'u-vip', email: 'nam.nguyen@gmail.com', role: 'Customer', envKey: 'SEED_CUSTOMER_PASSWORD' },
+    { id: 'u-staff', email: 'stylist@noire-atelier.vn', role: 'Staff', envKey: 'SEED_STAFF_PASSWORD' },
+  ]
+  const rotatedLegacy = db.prepare("SELECT 1 FROM meta_migrations WHERE key = 'security_v5_rotate_legacy_passwords'").get()
+
+  for (const item of mapped) {
+    const userRow = db.prepare('SELECT id, email FROM users WHERE id = ?').get(item.id)
+    if (!userRow) continue
+    const envPass = process.env[item.envKey]?.trim()
+    if (envPass && envPass.length >= 6) {
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(envPass, 10), item.id)
+    } else if (!rotatedLegacy) {
+      // Rotate previously hardcoded seed password on existing databases
+      const randomPass = crypto.randomBytes(9).toString('base64url')
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(randomPass, 10), item.id)
+      if (!isProd) {
+        console.info(`[NOIRÉ Security] Đã xoay vòng mật khẩu mẫu cũ cho ${item.email} (${item.role}). Mật khẩu tạm: ${randomPass} (hoặc đặt ${item.envKey} trong .env)`)
+      }
+    }
+  }
+
+  if (!rotatedLegacy) {
+    db.prepare("INSERT INTO meta_migrations (key, applied_at) VALUES ('security_v5_rotate_legacy_passwords', ?)").run(new Date().toISOString())
+  }
+}
+
+syncSeedPasswordsFromEnv()
 
 function buildSandboxQrSvg(orderCode, amount) {
   // Deterministic visual QR matrix SVG clearly labeled SANDBOX DEMO so no real money is ever sent to a stranger

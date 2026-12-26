@@ -38,7 +38,7 @@ interface StoreContextValue {
 
   login: (email: string, password: string) => Promise<UserProfile>
   register: (payload: { fullName: string; email: string; phone: string; password: string }) => Promise<UserProfile>
-  forgotPassword: (email: string) => Promise<{ message: string; demoResetCode?: string }>
+  forgotPassword: (email: string) => Promise<{ message: string }>
   resetPassword: (email: string, code: string, newPassword: string) => Promise<string>
   logout: () => void
   updateProfile: (patch: Partial<Pick<UserProfile, 'fullName' | 'phone' | 'address' | 'city'>>) => Promise<void>
@@ -247,8 +247,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return res.user
   }
 
-  async function forgotPassword(email: string): Promise<{ message: string; demoResetCode?: string }> {
-    const res = await apiRequest<{ message: string; demoResetCode?: string }>('/api/auth/forgot-password', {
+  async function forgotPassword(email: string): Promise<{ message: string }> {
+    const res = await apiRequest<{ message: string }>('/api/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email }),
     })

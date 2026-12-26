@@ -94,6 +94,51 @@ function isValidVnPhone(phone) {
   return /^(0|\+84)[35789]\d{8}$/.test(digits)
 }
 
+// ---------- Sliding-Window Rate Limiter (by IP and email) ----------
+const rateBuckets = new Map()
+
+function getClientIp(req) {
+  const xff = req.headers['x-forwarded-for']
+  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim()
+  return req.ip || req.socket?.remoteAddress || 'unknown'
+}
+
+function hitRateLimit(bucket, key, maxAttempts, windowMs) {
+  const now = Date.now()
+  const fullKey = `${bucket}:${key}`
+  const list = (rateBuckets.get(fullKey) || []).filter((ts) => now - ts < windowMs)
+  if (list.length >= maxAttempts) {
+    rateBuckets.set(fullKey, list)
+    const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - list[0])) / 1000))
+    return { blocked: true, retryAfterSec }
+  }
+  list.push(now)
+  rateBuckets.set(fullKey, list)
+  return { blocked: false, retryAfterSec: 0 }
+}
+
+function clearRateLimit(bucket, key) {
+  rateBuckets.delete(`${bucket}:${key}`)
+}
+
+function isRateLimited(bucket, key, maxAttempts, windowMs) {
+  const now = Date.now()
+  const fullKey = `${bucket}:${key}`
+  const list = (rateBuckets.get(fullKey) || []).filter((ts) => now - ts < windowMs)
+  rateBuckets.set(fullKey, list)
+  if (list.length >= maxAttempts) {
+    return { blocked: true, retryAfterSec: Math.max(1, Math.ceil((windowMs - (now - list[0])) / 1000)) }
+  }
+  return { blocked: false, retryAfterSec: 0 }
+}
+
+function safeTokenEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8')
+  const bufB = Buffer.from(String(b || ''), 'utf8')
+  if (bufA.length !== bufB.length) return false
+  return crypto.timingSafeEqual(bufA, bufB)
+}
+
 // ---------- Health ----------
 app.get('/api/health', (_req, res) => {
   const products = db.prepare('SELECT COUNT(*) AS c FROM products').get().c
@@ -125,36 +170,61 @@ app.post('/api/auth/register', (req, res) => {
   res.status(201).json({ token: signToken(row), user: sanitizeUser(row) })
 })
 
+const AUTH_WINDOW_MS = 15 * 60 * 1000
+const FORGOT_PASSWORD_UNIFORM_MSG =
+  'Nếu email tồn tại trong hệ thống, mã khôi phục mật khẩu (hiệu lực 15 phút) đã được tạo.'
+
 app.post('/api/auth/login', (req, res) => {
   const { email, password } = req.body || {}
   if (!email || !password) return res.status(400).json({ error: 'Vui lòng nhập email và mật khẩu.' })
-  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(String(email).trim().toLowerCase())
+
+  const normalizedEmail = String(email).trim().toLowerCase()
+  const ip = getClientIp(req)
+  const ipCheck = isRateLimited('login:ip', ip, 10, AUTH_WINDOW_MS)
+  const emailCheck = isRateLimited('login:email', normalizedEmail, 5, AUTH_WINDOW_MS)
+  if (ipCheck.blocked || emailCheck.blocked) {
+    return res.status(429).json({
+      error: 'Bạn đã thử đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.',
+    })
+  }
+
+  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail)
   if (!row || !bcrypt.compareSync(String(password), row.password_hash)) {
+    hitRateLimit('login:ip', ip, 10, AUTH_WINDOW_MS)
+    hitRateLimit('login:email', normalizedEmail, 5, AUTH_WINDOW_MS)
     return res.status(401).json({ error: 'Email hoặc mật khẩu không chính xác.' })
   }
+
+  clearRateLimit('login:email', normalizedEmail)
   res.json({ token: signToken(row), user: sanitizeUser(row) })
 })
 
 app.post('/api/auth/forgot-password', (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase()
   if (!email) return res.status(400).json({ error: 'Vui lòng nhập email.' })
-  const user = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email)
-  if (!user) {
-    return res.json({
-      message: 'Nếu email tồn tại, mã đặt lại mật khẩu đã được tạo (môi trường demo không gửi email thực).',
+
+  const ip = getClientIp(req)
+  const ipLimit = hitRateLimit('forgot:ip', ip, 5, AUTH_WINDOW_MS)
+  const emailLimit = hitRateLimit('forgot:email', email, 3, AUTH_WINDOW_MS)
+  if (ipLimit.blocked || emailLimit.blocked) {
+    return res.status(429).json({
+      error: 'Bạn đã yêu cầu khôi phục mật khẩu quá nhiều lần. Vui lòng thử lại sau 15 phút.',
     })
   }
-  const token = crypto.randomBytes(3).toString('hex').toUpperCase()
-  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
-  db.prepare('DELETE FROM password_resets WHERE email = ?').run(email)
-  db.prepare('INSERT INTO password_resets (token, email, expires_at) VALUES (?, ?, ?)').run(token, email, expiresAt)
-  const isProd = process.env.NODE_ENV === 'production'
-  res.json({
-    message: isProd
-      ? 'Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi.'
-      : `Môi trường thử nghiệm (chưa cấu hình SMTP): mã khôi phục có hiệu lực 15 phút là ${token}.`,
-    demoResetCode: isProd ? undefined : token,
-  })
+
+  const user = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email)
+  if (user) {
+    const token = crypto.randomBytes(3).toString('hex').toUpperCase()
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
+    db.prepare('DELETE FROM password_resets WHERE email = ?').run(email)
+    db.prepare('INSERT INTO password_resets (token, email, expires_at, attempts) VALUES (?, ?, ?, 0)').run(token, email, expiresAt)
+    if (process.env.NODE_ENV !== 'production') {
+      console.info(`[NOIRÉ Dev Password Reset] email=${email} code=${token} expiresAt=${expiresAt}`)
+    }
+  }
+
+  // Never leak reset code or account existence in HTTP response
+  res.json({ message: FORGOT_PASSWORD_UNIFORM_MSG })
 })
 
 app.post('/api/auth/reset-password', (req, res) => {
@@ -164,17 +234,39 @@ app.post('/api/auth/reset-password', (req, res) => {
   if (!email || !code || newPassword.length < 6) {
     return res.status(400).json({ error: 'Vui lòng nhập email, mã khôi phục và mật khẩu mới (tối thiểu 6 ký tự).' })
   }
-  const resetRow = db.prepare('SELECT * FROM password_resets WHERE email = ? AND token = ?').get(email, code)
+
+  const ip = getClientIp(req)
+  const ipLimit = hitRateLimit('reset:ip', ip, 10, AUTH_WINDOW_MS)
+  const emailLimit = hitRateLimit('reset:email', email, 5, AUTH_WINDOW_MS)
+  if (ipLimit.blocked || emailLimit.blocked) {
+    return res.status(429).json({
+      error: 'Quá nhiều lần thử đặt lại mật khẩu. Vui lòng thử lại sau 15 phút.',
+    })
+  }
+
+  const resetRow = db.prepare('SELECT * FROM password_resets WHERE email = ?').get(email)
   if (!resetRow) {
-    return res.status(400).json({ error: 'Mã khôi phục không hợp lệ hoặc không khớp email.' })
+    return res.status(400).json({ error: 'Mã khôi phục không hợp lệ hoặc đã hết hạn.' })
   }
   if (new Date(resetRow.expires_at).getTime() < Date.now()) {
-    db.prepare('DELETE FROM password_resets WHERE token = ?').run(code)
+    db.prepare('DELETE FROM password_resets WHERE email = ?').run(email)
     return res.status(400).json({ error: 'Mã khôi phục đã hết hạn. Vui lòng yêu cầu mã mới.' })
   }
+  if (!safeTokenEqual(resetRow.token, code)) {
+    const nextAttempts = Number(resetRow.attempts || 0) + 1
+    if (nextAttempts >= 5) {
+      db.prepare('DELETE FROM password_resets WHERE email = ?').run(email)
+      return res.status(400).json({ error: 'Mã khôi phục đã bị huỷ do nhập sai 5 lần. Vui lòng yêu cầu mã mới.' })
+    }
+    db.prepare('UPDATE password_resets SET attempts = ? WHERE token = ?').run(nextAttempts, resetRow.token)
+    return res.status(400).json({ error: `Mã khôi phục không chính xác (còn ${5 - nextAttempts} lần thử).` })
+  }
+
   const hash = bcrypt.hashSync(newPassword, 10)
   db.prepare('UPDATE users SET password_hash = ? WHERE email = ?').run(hash, email)
   db.prepare('DELETE FROM password_resets WHERE email = ?').run(email)
+  clearRateLimit('reset:email', email)
+  clearRateLimit('login:email', email)
   res.json({ message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay.' })
 })
 
