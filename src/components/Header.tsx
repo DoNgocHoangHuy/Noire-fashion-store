@@ -51,6 +51,7 @@ export function Header() {
     { to: '/', label: 'Trang chủ' },
     { to: '/shop', label: 'Cửa hàng' },
     { to: '/collections', label: 'Bộ sưu tập mới' },
+    { to: '/track-order', label: 'Tra cứu đơn hàng' },
     { to: '/wishlist', label: `Yêu thích${wishlist.length > 0 ? ` (${wishlist.length})` : ''}` },
     { to: '/cart', label: `Giỏ hàng (${cartCount})` },
     { to: '/account', label: currentUser ? `Tài khoản (${currentUser.fullName.split(' ').slice(-1)[0]})` : 'Đăng nhập / Tài khoản' },
@@ -62,7 +63,7 @@ export function Header() {
   return (
     <>
       <div className="site-top-bar">
-        {!scrolled && isHome && (
+        {!scrolled && isHome && !mobileOpen && (
           <div className="announcement">
             Miễn phí vận chuyển đơn từ <span>2.000.000₫</span> · Mã ưu đãi <span>NOIRE10</span> giảm 10%
           </div>

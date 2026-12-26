@@ -150,6 +150,24 @@ export function Admin() {
     [customers, normQ],
   )
 
+  const filteredDiscounts = useMemo(
+    () =>
+      discounts.filter((d) => !normQ || normalizeSearch(`${d.code} ${d.description}`).includes(normQ)),
+    [discounts, normQ],
+  )
+
+  const filteredInquiries = useMemo(
+    () =>
+      inquiries.filter((m) => !normQ || normalizeSearch(`${m.name} ${m.email} ${m.phone} ${m.topic} ${m.message}`).includes(normQ)),
+    [inquiries, normQ],
+  )
+
+  const filteredUsers = useMemo(
+    () =>
+      users.filter((u) => !normQ || normalizeSearch(`${u.fullName} ${u.email} ${u.role}`).includes(normQ)),
+    [users, normQ],
+  )
+
   const lowStockList = useMemo(
     () => [...products].sort((a, b) => a.stock - b.stock).slice(0, 5),
     [products],
@@ -164,7 +182,7 @@ export function Admin() {
             Vui lòng đăng nhập bằng tài khoản quản trị viên hoặc nhân viên được cấp quyền để tiếp tục.
           </p>
           <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
-            <Link to="/account" className="adm-btn primary">Đăng nhập</Link>
+            <Link to="/account?redirect=/admin" className="adm-btn primary">Đăng nhập</Link>
             <Link to="/" className="adm-btn">Về cửa hàng</Link>
           </div>
         </div>
@@ -183,9 +201,9 @@ export function Admin() {
       category: 'suits',
       categoryLabel: 'Suit & Vest',
       price: 6500000,
-      images: ['/images/blazer-black.jpg'],
+      images: [],
       colors: [
-        { name: 'Đen Obsidian', hex: '#15171E', image: '/images/blazer-black.jpg', hoverImage: '/images/blazer-black.jpg', gallery: ['/images/blazer-black.jpg'] },
+        { name: 'Đen Obsidian', hex: '#15171E', image: '', hoverImage: '', gallery: [] },
       ],
       sizes: ['46', '48', '50', '52'],
       material: '100% Virgin Wool Ý',
@@ -245,20 +263,50 @@ export function Admin() {
 
   async function handleDeleteProduct(p: Product) {
     if (!window.confirm(`Bạn có chắc muốn xoá sản phẩm "${p.name}" (${p.sku})?`)) return
-    await apiRequest(`/api/admin/products/${p.id}`, { method: 'DELETE' })
-    notify(`Đã xoá "${p.name}".`)
-    await Promise.all([reloadCatalog(), loadAdminData()])
+    try {
+      await apiRequest(`/api/admin/products/${p.id}`, { method: 'DELETE' })
+      notify(`Đã xoá "${p.name}".`)
+      await Promise.all([reloadCatalog(), loadAdminData()])
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể xoá sản phẩm.', 'error')
+    }
   }
 
   async function handleAdjustStock(id: string, delta: number) {
-    await apiRequest(`/api/admin/products/${id}/stock`, { method: 'PATCH', body: JSON.stringify({ delta }) })
-    await Promise.all([reloadCatalog(), loadAdminData()])
+    try {
+      await apiRequest(`/api/admin/products/${id}/stock`, { method: 'PATCH', body: JSON.stringify({ delta }) })
+      await Promise.all([reloadCatalog(), loadAdminData()])
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể cập nhật tồn kho.', 'error')
+    }
   }
 
   async function handleOrderStatus(id: string, status: OrderStatus) {
-    await apiRequest(`/api/admin/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })
-    notify(status === 'Cancelled' ? 'Đã huỷ đơn và hoàn lại tồn kho.' : 'Đã cập nhật trạng thái đơn hàng.', 'gold')
-    await Promise.all([reloadCatalog(), loadAdminData()])
+    if (status === 'Cancelled' && !window.confirm('Bạn có chắc muốn huỷ đơn hàng này? Hệ thống sẽ tự hoàn tồn kho và cập nhật lại thống kê.')) {
+      return
+    }
+    try {
+      const updated = await apiRequest<Order>(`/api/admin/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })
+      if (inspectOrder?.id === id) setInspectOrder(updated)
+      notify(status === 'Cancelled' ? 'Đã huỷ đơn và hoàn lại tồn kho.' : 'Đã cập nhật trạng thái đơn hàng.', 'gold')
+      await Promise.all([reloadCatalog(), loadAdminData()])
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái đơn hàng.', 'error')
+    }
+  }
+
+  async function handleOrderPaymentStatus(id: string, paymentStatus: 'Paid' | 'Refunded') {
+    try {
+      const updated = await apiRequest<Order>(`/api/admin/orders/${id}/payment-status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ paymentStatus }),
+      })
+      if (inspectOrder?.id === id) setInspectOrder(updated)
+      notify(paymentStatus === 'Paid' ? 'Đã xác nhận thanh toán thành công.' : 'Đã cập nhật trạng thái hoàn tiền.', 'gold')
+      await loadAdminData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể cập nhật thanh toán.', 'error')
+    }
   }
 
   async function handleCreateDiscount(e: FormEvent) {
@@ -283,15 +331,23 @@ export function Admin() {
   }
 
   async function handleToggleDiscount(id: string) {
-    await apiRequest(`/api/admin/discounts/${id}/toggle`, { method: 'PATCH' })
-    await loadAdminData()
+    try {
+      await apiRequest(`/api/admin/discounts/${id}/toggle`, { method: 'PATCH' })
+      await loadAdminData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể cập nhật mã giảm giá.', 'error')
+    }
   }
 
   async function handleDeleteDiscount(d: DiscountCode) {
     if (!window.confirm(`Bạn có chắc muốn xoá mã giảm giá "${d.code}"?`)) return
-    await apiRequest(`/api/admin/discounts/${d.id}`, { method: 'DELETE' })
-    notify(`Đã xoá mã ${d.code}.`)
-    await loadAdminData()
+    try {
+      await apiRequest(`/api/admin/discounts/${d.id}`, { method: 'DELETE' })
+      notify(`Đã xoá mã ${d.code}.`)
+      await loadAdminData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể xoá mã giảm giá.', 'error')
+    }
   }
 
   async function handleRoleChange(userId: string, role: UserRole) {
@@ -305,8 +361,12 @@ export function Admin() {
   }
 
   async function handleInquiryStatus(id: string, status: 'New' | 'Replied') {
-    await apiRequest(`/api/admin/inquiries/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) })
-    await loadAdminData()
+    try {
+      await apiRequest(`/api/admin/inquiries/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) })
+      await loadAdminData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái tin nhắn.', 'error')
+    }
   }
 
   const unreadInquiries = inquiries.filter((i) => i.status !== 'Replied').length
@@ -407,6 +467,13 @@ export function Admin() {
 
               <button type="button" className="adm-btn primary" onClick={openNewProduct}>
                 <Plus size={15} strokeWidth={1.8} /> Thêm sản phẩm
+              </button>
+
+              <Link to="/" className="adm-btn adm-mobile-only" title="Về cửa hàng">
+                Cửa hàng <ArrowUpRight size={14} strokeWidth={1.6} />
+              </Link>
+              <button type="button" className="adm-btn danger adm-mobile-only" onClick={logout} title="Đăng xuất" aria-label="Đăng xuất">
+                <LogOut size={14} strokeWidth={1.6} />
               </button>
             </div>
           </div>
@@ -738,8 +805,16 @@ export function Admin() {
                               <div className="adm-muted" style={{ fontSize: 12 }}>{o.customerPhone} · {o.city}</div>
                             </td>
                             <td>
-                              <span className={`adm-badge${o.paymentStatus === 'Paid' ? ' green' : ' gold'}`}>
-                                {o.paymentStatus === 'Paid' ? 'Đã thanh toán' : o.paymentMethod === 'BankTransfer' ? 'Chờ QR' : 'COD'}
+                              <span className={`adm-badge${o.paymentStatus === 'Paid' ? ' green' : o.paymentStatus === 'Cancelled' || o.paymentStatus === 'Refunded' ? ' red' : ' gold'}`}>
+                                {o.paymentStatus === 'Paid'
+                                  ? 'Đã thanh toán'
+                                  : o.paymentStatus === 'Refunded'
+                                    ? 'Đã hoàn tiền'
+                                    : o.paymentStatus === 'Cancelled'
+                                      ? 'Đã huỷ'
+                                      : o.paymentMethod === 'BankTransfer'
+                                        ? 'Chờ QR'
+                                        : 'COD'}
                               </span>
                             </td>
                             <td className="num" style={{ fontWeight: 500 }}>{formatVnd(o.total)}</td>
@@ -809,11 +884,19 @@ export function Admin() {
                       </div>
                       <div className="adm-field">
                         <label htmlFor="disc-val">Giá trị giảm</label>
-                        <input id="disc-val" type="number" required value={newDiscount.value} onChange={(e) => setNewDiscount({ ...newDiscount, value: e.target.value })} />
+                        <input
+                          id="disc-val"
+                          type="number"
+                          min={1}
+                          max={newDiscount.type === 'percent' ? 100 : undefined}
+                          required
+                          value={newDiscount.value}
+                          onChange={(e) => setNewDiscount({ ...newDiscount, value: e.target.value })}
+                        />
                       </div>
                       <div className="adm-field">
                         <label htmlFor="disc-min">Đơn tối thiểu (₫)</label>
-                        <input id="disc-min" type="number" required value={newDiscount.minOrder} onChange={(e) => setNewDiscount({ ...newDiscount, minOrder: e.target.value })} />
+                        <input id="disc-min" type="number" min={0} required value={newDiscount.minOrder} onChange={(e) => setNewDiscount({ ...newDiscount, minOrder: e.target.value })} />
                       </div>
                     </div>
                     <button type="submit" className="adm-btn primary"><Plus size={15} strokeWidth={1.8} /> Tạo mã giảm giá</button>
@@ -823,7 +906,7 @@ export function Admin() {
                     <table className="adm-table">
                       <thead><tr><th>Mã</th><th>Ưu đãi</th><th>Đơn tối thiểu</th><th>Lượt dùng</th><th>Trạng thái</th><th /></tr></thead>
                       <tbody>
-                        {discounts.map((d) => (
+                        {filteredDiscounts.map((d) => (
                           <tr key={d.id}>
                             <td><strong className="num" style={{ fontWeight: 600 }}>{d.code}</strong></td>
                             <td className="num">{d.type === 'percent' ? `${d.value}%` : formatVnd(d.value)}</td>
@@ -891,13 +974,13 @@ export function Admin() {
 
               {/* ==================== MESSAGES ==================== */}
               {tab === 'messages' && (
-                inquiries.length === 0 ? (
+                filteredInquiries.length === 0 ? (
                   <div className="adm-glass" style={{ textAlign: 'center', padding: 48 }}>
-                    <p className="adm-muted" style={{ margin: 0 }}>Chưa có tin nhắn hoặc lịch hẹn nào từ khách hàng.</p>
+                    <p className="adm-muted" style={{ margin: 0 }}>Chưa có tin nhắn hoặc lịch hẹn phù hợp.</p>
                   </div>
                 ) : (
                   <div style={{ display: 'grid', gap: 12 }}>
-                    {inquiries.map((m) => (
+                    {filteredInquiries.map((m) => (
                       <div
                         key={m.id}
                         className="adm-glass"
@@ -948,7 +1031,7 @@ export function Admin() {
                     <table className="adm-table">
                       <thead><tr><th>Người dùng</th><th>Email</th><th>Ngày tham gia</th><th>Vai trò</th></tr></thead>
                       <tbody>
-                        {users.map((u) => (
+                        {filteredUsers.map((u) => (
                           <tr key={u.id}>
                             <td><strong style={{ fontWeight: 500 }}>{u.fullName}</strong></td>
                             <td>{u.email}</td>
@@ -1027,6 +1110,18 @@ export function Admin() {
               <span>Tổng thanh toán</span>
               <span className="num">{formatVnd(inspectOrder.total)}</span>
             </div>
+
+            {inspectOrder.status !== 'Cancelled' && inspectOrder.paymentStatus !== 'Paid' && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+                <button
+                  type="button"
+                  className="adm-btn primary"
+                  onClick={() => void handleOrderPaymentStatus(inspectOrder.id, 'Paid')}
+                >
+                  <Check size={14} strokeWidth={1.8} /> Xác nhận đã nhận thanh toán
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1050,6 +1145,16 @@ export function Admin() {
             </div>
             <div className="form-2">
               <div className="adm-field">
+                <label htmlFor="ed-sub">Tên phụ / Phiên bản</label>
+                <input id="ed-sub" value={editingProd.subtitle} onChange={(e) => setEditingProd({ ...editingProd, subtitle: e.target.value })} />
+              </div>
+              <div className="adm-field">
+                <label htmlFor="ed-origin">Xuất xứ / Chế tác</label>
+                <input id="ed-origin" value={editingProd.origin} onChange={(e) => setEditingProd({ ...editingProd, origin: e.target.value })} />
+              </div>
+            </div>
+            <div className="form-2">
+              <div className="adm-field">
                 <label htmlFor="ed-sku">Mã SKU</label>
                 <input id="ed-sku" required value={editingProd.sku} onChange={(e) => setEditingProd({ ...editingProd, sku: e.target.value })} />
               </div>
@@ -1063,13 +1168,14 @@ export function Admin() {
             <div className="form-2">
               <div className="adm-field">
                 <label htmlFor="ed-price">Giá bán (₫)</label>
-                <input id="ed-price" type="number" required value={editingProd.price} onChange={(e) => setEditingProd({ ...editingProd, price: Number(e.target.value) })} />
+                <input id="ed-price" type="number" min={1000} required value={editingProd.price} onChange={(e) => setEditingProd({ ...editingProd, price: Number(e.target.value) })} />
               </div>
               <div className="adm-field">
                 <label htmlFor="ed-compare">Giá gốc (tuỳ chọn, ₫)</label>
                 <input
                   id="ed-compare"
                   type="number"
+                  min={0}
                   value={editingProd.compareAtPrice ?? ''}
                   onChange={(e) => setEditingProd({ ...editingProd, compareAtPrice: e.target.value ? Number(e.target.value) : undefined })}
                   placeholder="Để trống nếu không giảm"
@@ -1079,12 +1185,22 @@ export function Admin() {
             <div className="form-2">
               <div className="adm-field">
                 <label htmlFor="ed-stock">Tồn kho</label>
-                <input id="ed-stock" type="number" required value={editingProd.stock} onChange={(e) => setEditingProd({ ...editingProd, stock: Number(e.target.value) })} />
+                <input id="ed-stock" type="number" min={0} required value={editingProd.stock} onChange={(e) => setEditingProd({ ...editingProd, stock: Number(e.target.value) })} />
               </div>
               <div className="adm-field">
                 <label htmlFor="ed-sizes">Kích cỡ (cách nhau dấu phẩy)</label>
                 <input id="ed-sizes" value={sizesInput} onChange={(e) => setSizesInput(e.target.value)} placeholder="S, M, L, XL hoặc 29, 30, 31" />
               </div>
+            </div>
+            <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginBottom: 14, fontSize: 13 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={Boolean(editingProd.isNew)} onChange={(e) => setEditingProd({ ...editingProd, isNew: e.target.checked })} />
+                Gắn nhãn &ldquo;Mới&rdquo; (Bộ sưu tập mới)
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={Boolean(editingProd.bestSeller)} onChange={(e) => setEditingProd({ ...editingProd, bestSeller: e.target.checked })} />
+                Đề xuất Bán chạy
+              </label>
             </div>
             <div className="form-2">
               <div className="adm-field">
@@ -1108,7 +1224,7 @@ export function Admin() {
                       ...editingProd,
                       colors: [
                         ...editingProd.colors,
-                        { name: 'Màu mới', hex: '#1c1c1c', image: '/images/blazer-black.jpg', hoverImage: '/images/blazer-black.jpg', gallery: ['/images/blazer-black.jpg'] },
+                        { name: 'Màu mới', hex: '#1c1c1c', image: '', hoverImage: '', gallery: [] },
                       ],
                     })
                   }
@@ -1136,12 +1252,25 @@ export function Admin() {
                     ) : (
                       <MediaPlaceholder compact style={{ width: 42, height: 52 }} />
                     )}
-                    <div style={{ display: 'grid', gap: 6 }}>
+                    <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <input value={c.name} onChange={(e) => setEditingProd({ ...editingProd, colors: editingProd.colors.map((x, i) => i === idx ? { ...x, name: e.target.value } : x) })} placeholder="Tên màu" style={{ flex: 1, height: 34 }} />
                         <input type="color" value={c.hex} onChange={(e) => setEditingProd({ ...editingProd, colors: editingProd.colors.map((x, i) => i === idx ? { ...x, hex: e.target.value } : x) })} style={{ width: 40, height: 34, padding: 2 }} aria-label="Mã màu" />
                       </div>
-                      <input value={c.image} onChange={(e) => setEditingProd({ ...editingProd, colors: editingProd.colors.map((x, i) => i === idx ? { ...x, image: e.target.value, gallery: [e.target.value] } : x) })} placeholder="/images/..." style={{ height: 34 }} />
+                      <input
+                        value={c.image}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setEditingProd({
+                            ...editingProd,
+                            colors: editingProd.colors.map((x, i) =>
+                              i === idx ? { ...x, image: val, hoverImage: val, gallery: val.trim() ? [val.trim()] : [] } : x,
+                            ),
+                          })
+                        }}
+                        placeholder="Đường dẫn ảnh (/images/... hoặc để trống)"
+                        style={{ height: 34 }}
+                      />
                     </div>
                     <label className="adm-btn sm" style={{ cursor: 'pointer' }}>
                       <Upload size={13} strokeWidth={1.6} /> {uploading ? '…' : 'Ảnh'}

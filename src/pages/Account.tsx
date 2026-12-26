@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, MouseEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ArrowLeft, ArrowRight, Eye, EyeOff, LogOut, Package, PackageSearch, Shield, User } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, LogOut, Package, PackageSearch, QrCode, Shield, User, XCircle } from 'lucide-react'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
+import { VN_PROVINCES } from '../data/vnProvinces'
 
 const ORDER_STATUS_LABEL = {
   Pending: 'Chờ xác nhận',
@@ -13,6 +14,14 @@ const ORDER_STATUS_LABEL = {
   Delivered: 'Hoàn thành',
   Cancelled: 'Đã huỷ',
 } as const
+
+const PAYMENT_STATUS_LABEL: Record<string, string> = {
+  Paid: 'Đã thanh toán',
+  Unpaid: 'Chờ thanh toán QR',
+  COD: 'Thanh toán khi nhận hàng (COD)',
+  Refunded: 'Đã hoàn tiền',
+  Cancelled: 'Đã huỷ thanh toán',
+}
 
 const RUNWAY_LOOKS = [
   {
@@ -40,7 +49,7 @@ const RUNWAY_LOOKS = [
     edition: 'Sartorial Tailoring',
     title: 'Bản lĩnh',
     accent: 'trong từng chi tiết.',
-    desc: 'Trải nghiệm mua sắm liền mạch, lưu địa chỉ giao nhanh 2H nội thành và biên lai điện tử.',
+    desc: 'Trải nghiệm mua sắm liền mạch, lưu địa chỉ giao nhận và theo dõi tiến độ từng đơn hàng.',
   },
 ] as const
 
@@ -54,29 +63,54 @@ function passwordStrength(pw: string): number {
   return Math.min(4, score)
 }
 
+function isValidVnPhone(phone: string): boolean {
+  const digits = phone.replace(/[\s.-]/g, '')
+  return /^(0|\+84)([35789]\d{8}|2\d{8,9})$/.test(digits)
+}
+
+function getSafeRedirect(raw: string | null): string | null {
+  if (!raw) return null
+  if (raw.startsWith('/') && !raw.startsWith('//') && raw !== '/account') return raw
+  return null
+}
+
 export function Account() {
-  const { currentUser, myOrders, login, register, forgotPassword, resetPassword, logout, updateProfile } = useStore()
+  const {
+    currentUser, myOrders, login, register, forgotPassword, resetPassword,
+    logout, updateProfile, cancelPendingOrder, notify,
+  } = useStore()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const redirectTarget = getSafeRedirect(params.get('redirect'))
+
   const [authTab, setAuthTab] = useState<'login' | 'register' | 'forgot'>('login')
   const [lookIdx, setLookIdx] = useState(0)
   const [parallax, setParallax] = useState({ x: 0, y: 0, mx: 50, my: 35 })
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
   const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request')
   const [resetCode, setResetCode] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const [resetNotice, setResetNotice] = useState('')
+  const [resendCooldown, setResendCooldown] = useState(0)
   const [authError, setAuthError] = useState('')
+  const [invalidField, setInvalidField] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const [profileForm, setProfileForm] = useState({
     fullName: currentUser?.fullName ?? '',
     phone: currentUser?.phone ?? '',
     address: currentUser?.address ?? '',
-    city: currentUser?.city ?? 'TP. Hồ Chí Minh',
+    city: currentUser?.city ?? 'Quảng Ngãi',
   })
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null)
 
   useEffect(() => {
     if (currentUser) {
@@ -84,10 +118,16 @@ export function Account() {
         fullName: currentUser.fullName,
         phone: currentUser.phone,
         address: currentUser.address,
-        city: currentUser.city,
+        city: currentUser.city || 'Quảng Ngãi',
       })
     }
   }, [currentUser])
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const id = window.setInterval(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000)
+    return () => window.clearInterval(id)
+  }, [resendCooldown])
 
   // Auto-advance runway looks every 6.5s
   useEffect(() => {
@@ -113,33 +153,80 @@ export function Account() {
   function switchMode(next: 'login' | 'register' | 'forgot') {
     setAuthTab(next)
     setAuthError('')
+    setInvalidField(null)
+    setPassword('')
+    setConfirmPassword('')
+    setNewPassword('')
+    setConfirmNewPassword('')
     setResetStep('request')
     setResetNotice('')
     setShowPassword(false)
   }
 
+  async function handleResendCode() {
+    if (resendCooldown > 0 || !email.trim()) return
+    setAuthError('')
+    setBusy(true)
+    try {
+      const res = await forgotPassword(email)
+      setResetNotice(`${res.message} Vui lòng kiểm tra hộp thư (kể cả mục Thư rác) để lấy mã 6 ký tự.`)
+      setResendCooldown(60)
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Không thể gửi lại mã lúc này.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleAuthSubmit(e: FormEvent) {
     e.preventDefault()
     setAuthError('')
+    setInvalidField(null)
+
+    if (authTab === 'register') {
+      if (!isValidVnPhone(phone)) {
+        setInvalidField('phone')
+        setAuthError('Số điện thoại không đúng định dạng Việt Nam (ví dụ: 0909123456 hoặc 02553828686).')
+        return
+      }
+      if (password !== confirmPassword) {
+        setInvalidField('confirmPassword')
+        setAuthError('Mật khẩu xác nhận không khớp.')
+        return
+      }
+    }
+
+    if (authTab === 'forgot' && resetStep === 'confirm') {
+      if (newPassword !== confirmNewPassword) {
+        setInvalidField('confirmNewPassword')
+        setAuthError('Mật khẩu mới xác nhận không khớp.')
+        return
+      }
+    }
+
     setBusy(true)
     try {
       if (authTab === 'login') {
         await login(email, password)
+        if (redirectTarget) navigate(redirectTarget, { replace: true })
       } else if (authTab === 'register') {
         await register({ fullName, email, phone, password })
+        if (redirectTarget) navigate(redirectTarget, { replace: true })
       } else if (resetStep === 'request') {
         const res = await forgotPassword(email)
-        setResetNotice(`${res.message} Kiểm tra hộp thư (hoặc console server ở môi trường phát triển) để lấy mã 6 ký tự.`)
+        setResetNotice(`${res.message} Vui lòng kiểm tra hộp thư (kể cả mục Thư rác) để lấy mã 6 ký tự.`)
         setResetCode('')
         setResetStep('confirm')
+        setResendCooldown(60)
       } else {
         await resetPassword(email, resetCode, newPassword)
         switchMode('login')
         setResetCode('')
-        setNewPassword('')
       }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Thao tác thất bại.')
+      const msg = err instanceof Error ? err.message : 'Thao tác thất bại.'
+      setAuthError(msg)
+      if (msg.toLowerCase().includes('điện thoại')) setInvalidField('phone')
     } finally {
       setBusy(false)
     }
@@ -147,7 +234,36 @@ export function Account() {
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault()
-    await updateProfile(profileForm)
+    setProfileError('')
+    if (profileForm.phone.trim() && !isValidVnPhone(profileForm.phone)) {
+      const msg = 'Số điện thoại không đúng định dạng Việt Nam (di động 10 số hoặc số bàn).'
+      setProfileError(msg)
+      notify(msg, 'error')
+      return
+    }
+    setSavingProfile(true)
+    try {
+      await updateProfile(profileForm)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không thể lưu thay đổi hồ sơ.'
+      setProfileError(msg)
+      notify(msg, 'error')
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  async function handleCancelOwnOrder(orderId: string, code: string) {
+    if (!window.confirm(`Bạn có chắc muốn huỷ đơn hàng ${code}? Sản phẩm sẽ được hoàn lại tồn kho.`)) return
+    setCancellingOrderId(orderId)
+    try {
+      await cancelPendingOrder(orderId)
+      notify(`Đã huỷ đơn hàng ${code}.`, 'gold')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể huỷ đơn hàng.', 'error')
+    } finally {
+      setCancellingOrderId(null)
+    }
   }
 
   if (!currentUser) {
@@ -157,7 +273,7 @@ export function Account() {
 
     return (
       <section className="auth-stage">
-        {/* Left Half: Edge-to-Edge Obsidian Runway with Vertical Editorial Rail & Interactive Parallax */}
+        {/* Left Half: Obsidian Runway Showcase */}
         <div
           className="auth-runway"
           onMouseMove={handleRunwayMove}
@@ -172,7 +288,6 @@ export function Account() {
 
           <div className="auth-runway-canvas">
             <img
-              key={look.image}
               src={look.image}
               alt={`NOIRÉ ${look.edition}`}
               className="auth-runway-photo"
@@ -195,7 +310,6 @@ export function Account() {
               </h1>
               <p className="auth-runway-desc">{look.desc}</p>
 
-              {/* Animated Runway Look Progress Bars */}
               <div className="auth-look-bars" role="tablist" aria-label="Chuyển ảnh chiến dịch">
                 {RUNWAY_LOOKS.map((item, idx) => (
                   <button
@@ -225,7 +339,7 @@ export function Account() {
           </div>
         </div>
 
-        {/* Right Half: Bespoke Haute Couture Salon Canvas */}
+        {/* Right Half: Member Salon Canvas */}
         <div className="auth-salon">
           <div className="auth-salon-head">
             <span className="eyebrow">Cổng thành viên riêng tư</span>
@@ -233,6 +347,12 @@ export function Account() {
           </div>
 
           <div className="auth-salon-main">
+            {redirectTarget && (
+              <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--champagne-soft)', color: 'var(--charcoal)', fontSize: 13 }}>
+                Vui lòng đăng nhập hoặc tạo tài khoản — bạn sẽ được đưa trở lại trang trước ngay sau khi hoàn tất.
+              </div>
+            )}
+
             {authTab === 'forgot' ? (
               <div>
                 <button
@@ -277,7 +397,7 @@ export function Account() {
                 <p className="muted" style={{ margin: '12px 0 0', fontSize: 14 }}>
                   {authTab === 'login'
                     ? 'Chào mừng trở lại không gian mua sắm chuẩn mực của NOIRÉ.'
-                    : 'Mở tài khoản thành viên để lưu số đo và nhận đặc quyền chỉnh phom.'}
+                    : 'Mở tài khoản thành viên để lưu số đo và theo dõi đơn hàng dễ dàng.'}
                 </p>
               </div>
             )}
@@ -315,10 +435,12 @@ export function Account() {
                     <div className="auth-uline-wrap">
                       <input
                         id="auth-phone"
-                        className="auth-uline-input"
+                        className={`auth-uline-input${invalidField === 'phone' ? ' is-invalid' : ''}`}
+                        type="tel"
+                        inputMode="tel"
                         required
                         value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
+                        onChange={(e) => { setPhone(e.target.value); if (invalidField === 'phone') setInvalidField(null) }}
                         placeholder="0909123456"
                       />
                       <span className="auth-uline-bar" />
@@ -328,77 +450,124 @@ export function Account() {
               )}
 
               <div className="auth-uline-field">
-                <label htmlFor="auth-email">Địa chỉ email *</label>
+                <div className="auth-label-row">
+                  <label htmlFor="auth-email">Địa chỉ email *</label>
+                  {authTab === 'forgot' && resetStep === 'confirm' && (
+                    <button
+                      type="button"
+                      className="auth-inline-link"
+                      onClick={() => { setResetStep('request'); setResetNotice(''); setAuthError('') }}
+                    >
+                      Đổi email
+                    </button>
+                  )}
+                </div>
                 <div className="auth-uline-wrap">
                   <input
                     id="auth-email"
                     className="auth-uline-input"
                     type="email"
                     required
+                    readOnly={authTab === 'forgot' && resetStep === 'confirm'}
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="tenban@email.com"
+                    style={authTab === 'forgot' && resetStep === 'confirm' ? { opacity: 0.72 } : undefined}
                   />
                   <span className="auth-uline-bar" />
                 </div>
               </div>
 
               {authTab !== 'forgot' && (
-                <div className="auth-uline-field">
-                  <div className="auth-label-row">
-                    <label htmlFor="auth-password">Mật khẩu *</label>
-                    {authTab === 'login' && (
-                      <button type="button" className="auth-inline-link" onClick={() => switchMode('forgot')}>
-                        Quên mật khẩu?
+                <>
+                  <div className="auth-uline-field">
+                    <div className="auth-label-row">
+                      <label htmlFor="auth-password">Mật khẩu *</label>
+                      {authTab === 'login' && (
+                        <button type="button" className="auth-inline-link" onClick={() => switchMode('forgot')}>
+                          Quên mật khẩu?
+                        </button>
+                      )}
+                    </div>
+                    <div className="auth-uline-wrap">
+                      <input
+                        id="auth-password"
+                        className="auth-uline-input"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        autoComplete={authTab === 'login' ? 'current-password' : 'new-password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={authTab === 'login' ? 'Nhập mật khẩu của bạn' : 'Tối thiểu 6 ký tự'}
+                      />
+                      <span className="auth-uline-bar" />
+                      <button
+                        type="button"
+                        className="auth-pw-toggle"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      >
+                        {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                       </button>
+                    </div>
+                    {authTab === 'register' && password.length > 0 && (
+                      <div className="auth-strength-bar" aria-label="Độ mạnh mật khẩu">
+                        {[1, 2, 3, 4].map((lvl) => (
+                          <span
+                            key={lvl}
+                            className="auth-strength-seg"
+                            style={{ background: pwScore >= lvl ? strengthColor : undefined }}
+                          />
+                        ))}
+                      </div>
                     )}
                   </div>
-                  <div className="auth-uline-wrap">
-                    <input
-                      id="auth-password"
-                      className="auth-uline-input"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      minLength={6}
-                      autoComplete={authTab === 'login' ? 'current-password' : 'new-password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={authTab === 'login' ? 'Nhập mật khẩu của bạn' : 'Tối thiểu 6 ký tự'}
-                    />
-                    <span className="auth-uline-bar" />
-                    <button
-                      type="button"
-                      className="auth-pw-toggle"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                    >
-                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                    </button>
-                  </div>
-                  {authTab === 'register' && password.length > 0 && (
-                    <div className="auth-strength-bar" aria-label="Độ mạnh mật khẩu">
-                      {[1, 2, 3, 4].map((lvl) => (
-                        <span
-                          key={lvl}
-                          className="auth-strength-seg"
-                          style={{ background: pwScore >= lvl ? strengthColor : undefined }}
+
+                  {authTab === 'register' && (
+                    <div className="auth-uline-field">
+                      <label htmlFor="auth-confirm-password">Xác nhận mật khẩu *</label>
+                      <div className="auth-uline-wrap">
+                        <input
+                          id="auth-confirm-password"
+                          className={`auth-uline-input${invalidField === 'confirmPassword' ? ' is-invalid' : ''}`}
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={confirmPassword}
+                          onChange={(e) => { setConfirmPassword(e.target.value); if (invalidField === 'confirmPassword') setInvalidField(null) }}
+                          placeholder="Nhập lại mật khẩu"
                         />
-                      ))}
+                        <span className="auth-uline-bar" />
+                      </div>
                     </div>
                   )}
-                </div>
+                </>
               )}
 
               {authTab === 'forgot' && resetStep === 'confirm' && (
                 <>
                   <div className="auth-uline-field">
-                    <label htmlFor="auth-reset-code">Mã xác thực (6 ký tự) *</label>
+                    <div className="auth-label-row">
+                      <label htmlFor="auth-reset-code">Mã xác thực (6 ký tự) *</label>
+                      <button
+                        type="button"
+                        className="auth-inline-link"
+                        disabled={resendCooldown > 0 || busy}
+                        onClick={() => void handleResendCode()}
+                        style={resendCooldown > 0 ? { opacity: 0.55, cursor: 'default', textDecoration: 'none' } : undefined}
+                      >
+                        {resendCooldown > 0 ? `Gửi lại sau ${resendCooldown}s` : 'Gửi lại mã'}
+                      </button>
+                    </div>
                     <div className="auth-uline-wrap">
                       <input
                         id="auth-reset-code"
                         className="auth-uline-input"
                         required
+                        maxLength={6}
                         value={resetCode}
                         onChange={(e) => setResetCode(e.target.value.toUpperCase())}
                         placeholder="VD: A1B2C3"
@@ -416,6 +585,7 @@ export function Account() {
                         type={showPassword ? 'text' : 'password'}
                         required
                         minLength={6}
+                        autoComplete="new-password"
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         placeholder="Tối thiểu 6 ký tự"
@@ -429,6 +599,23 @@ export function Account() {
                       >
                         {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                       </button>
+                    </div>
+                  </div>
+                  <div className="auth-uline-field">
+                    <label htmlFor="auth-confirm-new-pass">Xác nhận mật khẩu mới *</label>
+                    <div className="auth-uline-wrap">
+                      <input
+                        id="auth-confirm-new-pass"
+                        className={`auth-uline-input${invalidField === 'confirmNewPassword' ? ' is-invalid' : ''}`}
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={confirmNewPassword}
+                        onChange={(e) => { setConfirmNewPassword(e.target.value); if (invalidField === 'confirmNewPassword') setInvalidField(null) }}
+                        placeholder="Nhập lại mật khẩu mới"
+                      />
+                      <span className="auth-uline-bar" />
                     </div>
                   </div>
                 </>
@@ -469,6 +656,8 @@ export function Account() {
     )
   }
 
+  const cityInList = (VN_PROVINCES as readonly string[]).includes(profileForm.city)
+
   return (
     <div className="page-offset" style={{ paddingBottom: 88 }}>
       <div className="container">
@@ -477,7 +666,7 @@ export function Account() {
             <span className="eyebrow">{currentUser.tier}</span>
             <h1>Xin chào, {currentUser.fullName}</h1>
           </div>
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {(currentUser.role === 'Admin' || currentUser.role === 'Staff') && (
               <Link to="/admin" className="btn-lux champagne sm">
                 <Shield size={14} /> Mở trang Quản trị
@@ -498,33 +687,77 @@ export function Account() {
               <p className="muted">Bạn chưa có đơn hàng nào. Hãy khám phá bộ sưu tập NOIRÉ ngay!</p>
             ) : (
               <div style={{ display: 'grid', gap: 14 }}>
-                {myOrders.map((ord) => (
-                  <div key={ord.id} style={{ borderRadius: 10, border: '1px solid var(--line)', padding: 18, background: 'var(--ivory-soft)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
-                      <div>
-                        <strong>{ord.code}</strong>
-                        <span className="muted" style={{ fontSize: 12.5, marginLeft: 10 }}>
-                          {new Date(ord.createdAt).toLocaleDateString('vi-VN')}
-                        </span>
-                      </div>
-                      <span className={`status-pill${ord.status === 'Delivered' ? ' green' : ord.status === 'Cancelled' ? ' red' : ' gold'}`}>
-                        {ORDER_STATUS_LABEL[ord.status]}
-                      </span>
-                    </div>
-                    <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-                      {ord.items.map((it, i) => (
-                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span>{it.name} (Cỡ {it.size} · {it.color}) × {it.quantity}</span>
-                          <span className="num">{formatVnd(it.price * it.quantity)}</span>
+                {myOrders.map((ord) => {
+                  const canResumeQr =
+                    ord.paymentMethod === 'BankTransfer' &&
+                    ord.paymentStatus === 'Unpaid' &&
+                    ord.status === 'Pending' &&
+                    (!ord.vietQr || new Date(ord.vietQr.expiresAt).getTime() > Date.now())
+                  return (
+                    <div key={ord.id} style={{ borderRadius: 10, border: '1px solid var(--line)', padding: 18, background: 'var(--ivory-soft)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+                        <div>
+                          <strong className="num">{ord.code}</strong>
+                          <span className="muted" style={{ fontSize: 12.5, marginLeft: 10 }}>
+                            {new Date(ord.createdAt).toLocaleDateString('vi-VN')}
+                          </span>
                         </div>
-                      ))}
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <span className={`status-pill${ord.paymentStatus === 'Paid' ? ' green' : ord.paymentStatus === 'Cancelled' || ord.paymentStatus === 'Refunded' ? ' red' : ' gold'}`}>
+                            {PAYMENT_STATUS_LABEL[ord.paymentStatus] ?? ord.paymentStatus}
+                          </span>
+                          <span className={`status-pill${ord.status === 'Delivered' ? ' green' : ord.status === 'Cancelled' ? ' red' : ' gold'}`}>
+                            {ORDER_STATUS_LABEL[ord.status]}
+                          </span>
+                        </div>
+                      </div>
+                      <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                        {ord.items.map((it, i) => (
+                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                            <span>{it.name} (Cỡ {it.size} · {it.color}) × {it.quantity}</span>
+                            <span className="num" style={{ flexShrink: 0 }}>{formatVnd(it.price * it.quantity)}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line)', display: 'grid', gap: 4, fontSize: 13 }}>
+                        {ord.discountAmount > 0 && (
+                          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--champagne-dark)' }}>
+                            <span>Ưu đãi {ord.promoCode ? `(${ord.promoCode})` : ''}</span>
+                            <span className="num">-{formatVnd(ord.discountAmount)}</span>
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--stone)' }}>
+                          <span>Vận chuyển</span>
+                          <span className="num">{ord.shippingFee === 0 ? 'Miễn phí' : formatVnd(ord.shippingFee)}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: 14.5, paddingTop: 4 }}>
+                          <span>Tổng thanh toán</span>
+                          <span className="num">{formatVnd(ord.total)}</span>
+                        </div>
+                      </div>
+
+                      {(canResumeQr || ord.status === 'Pending') && (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+                          {canResumeQr && (
+                            <Link to={`/checkout?resumeOrder=${encodeURIComponent(ord.id)}`} className="btn-lux sm">
+                              <QrCode size={13} /> Tiếp tục thanh toán QR
+                            </Link>
+                          )}
+                          {ord.status === 'Pending' && (
+                            <button
+                              type="button"
+                              className="btn-lux outline sm"
+                              disabled={cancellingOrderId === ord.id}
+                              onClick={() => void handleCancelOwnOrder(ord.id, ord.code)}
+                            >
+                              <XCircle size={13} /> {cancellingOrderId === ord.id ? 'Đang huỷ…' : 'Huỷ đơn'}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
-                      <span>Tổng thanh toán</span>
-                      <span className="num">{formatVnd(ord.total)}</span>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -533,9 +766,14 @@ export function Account() {
             <h3 className="serif" style={{ fontSize: 24, margin: '0 0 20px', display: 'flex', alignItems: 'center', gap: 10 }}>
               <User size={20} color="#785f36" /> Hồ sơ cá nhân
             </h3>
+            {profileError && (
+              <div role="alert" style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(185,28,28,0.08)', color: '#991b1b', fontSize: 13, marginBottom: 16 }}>
+                {profileError}
+              </div>
+            )}
             <div className="field-lux">
               <label htmlFor="prof-name">Họ và tên</label>
-              <input id="prof-name" value={profileForm.fullName} onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })} />
+              <input id="prof-name" required value={profileForm.fullName} onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })} />
             </div>
             <div className="field-lux">
               <label htmlFor="prof-email">Email</label>
@@ -543,17 +781,21 @@ export function Account() {
             </div>
             <div className="field-lux">
               <label htmlFor="prof-phone">Số điện thoại</label>
-              <input id="prof-phone" value={profileForm.phone} onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })} />
+              <input id="prof-phone" type="tel" inputMode="tel" value={profileForm.phone} onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })} placeholder="0912345678 hoặc 02553828686" />
             </div>
             <div className="field-lux">
               <label htmlFor="prof-addr">Địa chỉ giao hàng mặc định</label>
-              <input id="prof-addr" value={profileForm.address} onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })} />
+              <input id="prof-addr" value={profileForm.address} onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })} placeholder="128 Quang Trung, P. Lê Hồng Phong" />
             </div>
             <div className="field-lux">
-              <label htmlFor="prof-city">Thành phố</label>
-              <input id="prof-city" value={profileForm.city} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })} />
+              <label htmlFor="prof-city">Tỉnh / Thành phố</label>
+              <select id="prof-city" value={cityInList ? profileForm.city : 'Quảng Ngãi'} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })}>
+                {VN_PROVINCES.map((prov) => <option key={prov} value={prov}>{prov}</option>)}
+              </select>
             </div>
-            <button type="submit" className="btn-lux full">Lưu thay đổi</button>
+            <button type="submit" className="btn-lux full" disabled={savingProfile}>
+              {savingProfile ? 'Đang lưu…' : 'Lưu thay đổi'}
+            </button>
           </form>
         </div>
       </div>

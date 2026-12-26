@@ -848,13 +848,26 @@ app.post('/api/admin/upload', requireAdmin, upload.single('image'), (req, res) =
 
 app.post('/api/admin/products', requireAdmin, (req, res) => {
   const p = req.body || {}
-  if (!p.name || !p.sku || !p.category) return res.status(400).json({ error: 'Thiếu tên, SKU hoặc danh mục.' })
+  if (!p.name || !String(p.name).trim() || !p.sku || !String(p.sku).trim() || !p.category) {
+    return res.status(400).json({ error: 'Thiếu tên, SKU hoặc danh mục.' })
+  }
+  const catExists = db.prepare('SELECT 1 FROM categories WHERE slug = ?').get(p.category)
+  if (!catExists) return res.status(400).json({ error: 'Danh mục sản phẩm không tồn tại.' })
+  const price = Number(p.price)
+  const stock = Number(p.stock ?? 0)
+  const compareAt = p.compareAtPrice ? Number(p.compareAtPrice) : null
+  if (!Number.isFinite(price) || price <= 0) return res.status(400).json({ error: 'Giá bán phải lớn hơn 0.' })
+  if (!Number.isInteger(stock) || stock < 0) return res.status(400).json({ error: 'Tồn kho phải là số nguyên không âm.' })
+  if (compareAt !== null && (!Number.isFinite(compareAt) || compareAt <= 0)) {
+    return res.status(400).json({ error: 'Giá gốc không hợp lệ.' })
+  }
+
   const id = `p-${Date.now()}`
   const slug = normalizeVi(p.slug || p.name).replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Date.now().toString().slice(-3)
   const sizes = Array.isArray(p.sizes) && p.sizes.length ? p.sizes : ['S', 'M', 'L', 'XL']
   const colors = Array.isArray(p.colors) && p.colors.length
     ? p.colors
-    : [{ name: 'Đen Obsidian', hex: '#15171E', image: p.image || '/images/blazer-black.jpg', hoverImage: p.image || '/images/blazer-black.jpg', gallery: [p.image || '/images/blazer-black.jpg'] }]
+    : [{ name: 'Đen Obsidian', hex: '#15171E', image: String(p.image || '').trim(), hoverImage: String(p.image || '').trim(), gallery: p.image ? [String(p.image).trim()] : [] }]
 
   try {
     db.exec('BEGIN')
@@ -863,9 +876,9 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
     `).run(
       id, slug, String(p.sku).trim(), String(p.name).trim(), String(p.subtitle || 'Atelier Edition'),
-      p.category, Number(p.price) || 0, p.compareAtPrice ? Number(p.compareAtPrice) : null,
+      p.category, Math.round(price), compareAt ? Math.round(compareAt) : null,
       JSON.stringify(sizes), String(p.material || '100% Virgin Wool Ý'), String(p.origin || 'NOIRÉ Atelier'),
-      String(p.care || 'Giặt khô chuyên nghiệp.'), String(p.description || ''), Number(p.stock) || 0,
+      String(p.care || 'Giặt khô chuyên nghiệp.'), String(p.description || ''), stock,
       p.featured ? 1 : 0, p.isNew ? 1 : 0, p.bestSeller ? 1 : 0, new Date().toISOString(),
     )
     const insVar = db.prepare(`
@@ -873,8 +886,10 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `)
     colors.forEach((c, idx) => {
-      const img = c.image || '/images/blazer-black.jpg'
-      insVar.run(`${id}-v${idx + 1}`, id, c.name || 'Mặc định', c.hex || '#111111', img, c.hoverImage || img, JSON.stringify(c.gallery?.length ? c.gallery : [img]), idx)
+      const img = String(c.image || '').trim()
+      const hover = String(c.hoverImage || img).trim()
+      const gallery = Array.isArray(c.gallery) ? c.gallery.map((g) => String(g || '').trim()).filter(Boolean) : (img ? [img] : [])
+      insVar.run(`${id}-v${idx + 1}`, id, String(c.name || 'Mặc định').trim(), c.hex || '#111111', img, hover, JSON.stringify(gallery), idx)
     })
     db.exec('COMMIT')
     res.status(201).json(hydrateProduct(db.prepare('SELECT * FROM products WHERE id = ?').get(id)))
@@ -888,6 +903,19 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
   const p = req.body || {}
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id)
   if (!existing) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' })
+
+  const nextCategory = p.category ?? existing.category
+  const catExists = db.prepare('SELECT 1 FROM categories WHERE slug = ?').get(nextCategory)
+  if (!catExists) return res.status(400).json({ error: 'Danh mục sản phẩm không tồn tại.' })
+
+  const nextPrice = Number(p.price ?? existing.price)
+  const nextStock = Number(p.stock ?? existing.stock)
+  const nextCompare = p.compareAtPrice ? Number(p.compareAtPrice) : null
+  if (!Number.isFinite(nextPrice) || nextPrice <= 0) return res.status(400).json({ error: 'Giá bán phải lớn hơn 0.' })
+  if (!Number.isInteger(nextStock) || nextStock < 0) return res.status(400).json({ error: 'Tồn kho phải là số nguyên không âm.' })
+  if (nextCompare !== null && (!Number.isFinite(nextCompare) || nextCompare <= 0)) {
+    return res.status(400).json({ error: 'Giá gốc không hợp lệ.' })
+  }
 
   const sizes = Array.isArray(p.sizes) && p.sizes.length ? p.sizes : JSON.parse(existing.sizes_json)
 
@@ -903,11 +931,11 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
       String(p.name ?? existing.name).trim(),
       String(p.subtitle ?? existing.subtitle),
       String(p.sku ?? existing.sku).trim(),
-      p.category ?? existing.category,
-      Number(p.price ?? existing.price),
-      p.compareAtPrice ? Number(p.compareAtPrice) : null,
+      nextCategory,
+      Math.round(nextPrice),
+      nextCompare ? Math.round(nextCompare) : null,
       JSON.stringify(sizes),
-      Number(p.stock ?? existing.stock),
+      nextStock,
       String(p.material ?? existing.material),
       String(p.origin ?? existing.origin),
       String(p.care ?? existing.care),
@@ -923,8 +951,10 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `)
       p.colors.forEach((c, idx) => {
-        const img = c.image || '/images/blazer-black.jpg'
-        insVar.run(`${req.params.id}-v${idx + 1}`, req.params.id, c.name || 'Mặc định', c.hex || '#111111', img, c.hoverImage || img, JSON.stringify(c.gallery?.length ? c.gallery : [img]), idx)
+        const img = String(c.image || '').trim()
+        const hover = String(c.hoverImage || img).trim()
+        const gallery = Array.isArray(c.gallery) ? c.gallery.map((g) => String(g || '').trim()).filter(Boolean) : (img ? [img] : [])
+        insVar.run(`${req.params.id}-v${idx + 1}`, req.params.id, String(c.name || 'Mặc định').trim(), c.hex || '#111111', img, hover, JSON.stringify(gallery), idx)
       })
     }
     db.exec('COMMIT')
@@ -936,12 +966,16 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
 })
 
 app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
+  const exists = db.prepare('SELECT 1 FROM products WHERE id = ?').get(req.params.id)
+  if (!exists) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' })
   db.prepare('DELETE FROM products WHERE id = ?').run(req.params.id)
   res.json({ ok: true })
 })
 
 app.patch('/api/admin/products/:id/stock', requireAdmin, (req, res) => {
-  const delta = Number(req.body?.delta) || 0
+  const existing = db.prepare('SELECT id FROM products WHERE id = ?').get(req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' })
+  const delta = Math.trunc(Number(req.body?.delta) || 0)
   db.prepare('UPDATE products SET stock = MAX(0, stock + ?) WHERE id = ?').run(delta, req.params.id)
   const row = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id)
   res.json(hydrateProduct(row))
@@ -952,7 +986,7 @@ app.get('/api/admin/orders', requireAdmin, (_req, res) => {
   res.json(rows.map(hydrateOrder))
 })
 
-// Atomically restore stock on Cancelled (and re-deduct if re-opened from Cancelled)
+// Atomically restore stock, sold_count, total_spent, discount used_count & payment_status on Cancelled
 app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
   const nextStatus = String(req.body?.status || '')
   if (!['Pending', 'Processing', 'Shipping', 'Delivered', 'Cancelled'].includes(nextStatus)) {
@@ -963,15 +997,27 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
 
   try {
     db.exec('BEGIN')
-    const items = db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(existing.id)
     if (existing.status !== 'Cancelled' && nextStatus === 'Cancelled') {
-      const restore = db.prepare('UPDATE products SET stock = stock + ?, sold_count = MAX(0, sold_count - ?) WHERE id = ?')
-      for (const it of items) restore.run(it.quantity, it.quantity, it.product_id)
+      rollbackOrderToCancelled(existing)
     } else if (existing.status === 'Cancelled' && nextStatus !== 'Cancelled') {
+      const items = db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(existing.id)
       const deduct = db.prepare('UPDATE products SET stock = MAX(0, stock - ?), sold_count = sold_count + ? WHERE id = ?')
       for (const it of items) deduct.run(it.quantity, it.quantity, it.product_id)
+      if (existing.user_id) {
+        db.prepare('UPDATE users SET total_spent = total_spent + ? WHERE id = ?').run(existing.total, existing.user_id)
+      }
+      if (existing.promo_code) {
+        db.prepare('UPDATE discounts SET used_count = used_count + 1 WHERE UPPER(code) = UPPER(?)').run(existing.promo_code)
+      }
+      const restoredPayStatus = existing.payment_status === 'Refunded'
+        ? 'Paid'
+        : existing.payment_method === 'COD'
+          ? 'COD'
+          : 'Unpaid'
+      db.prepare('UPDATE orders SET status = ?, payment_status = ? WHERE id = ?').run(nextStatus, restoredPayStatus, existing.id)
+    } else {
+      db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(nextStatus, existing.id)
     }
-    db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(nextStatus, existing.id)
     db.exec('COMMIT')
     const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(existing.id)
     res.json(hydrateOrder(row))
@@ -981,8 +1027,30 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
   }
 })
 
+// Admin manual payment confirmation (e.g., after verifying real bank transfer or receiving COD cash)
+app.patch('/api/admin/orders/:id/payment-status', requireAdmin, (req, res) => {
+  const nextPay = String(req.body?.paymentStatus || '')
+  if (!['Paid', 'Unpaid', 'COD', 'Refunded'].includes(nextPay)) {
+    return res.status(400).json({ error: 'Trạng thái thanh toán không hợp lệ.' })
+  }
+  const existing = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
+  const txnId = nextPay === 'Paid' && !existing.transaction_id
+    ? `ADMIN-CONFIRMED-${Date.now().toString().slice(-6)}`
+    : existing.transaction_id
+  const nextOrderStatus = nextPay === 'Paid' && existing.status === 'Pending' ? 'Processing' : existing.status
+  db.prepare('UPDATE orders SET payment_status = ?, transaction_id = ?, status = ? WHERE id = ?').run(
+    nextPay,
+    txnId,
+    nextOrderStatus,
+    existing.id,
+  )
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(existing.id)
+  res.json(hydrateOrder(updated))
+})
+
 app.get('/api/admin/customers', requireAdmin, (_req, res) => {
-  const rows = db.prepare('SELECT * FROM users ORDER BY total_spent DESC').all()
+  const rows = db.prepare("SELECT * FROM users WHERE role = 'Customer' ORDER BY total_spent DESC").all()
   res.json(rows.map(sanitizeUser))
 })
 
@@ -996,14 +1064,21 @@ app.get('/api/admin/discounts', requireAdmin, (_req, res) => {
 
 app.post('/api/admin/discounts', requireAdmin, (req, res) => {
   const { code, type, value, minOrder, description } = req.body || {}
-  if (!code) return res.status(400).json({ error: 'Vui lòng nhập mã giảm giá.' })
+  if (!code || !String(code).trim()) return res.status(400).json({ error: 'Vui lòng nhập mã giảm giá.' })
+  const discType = type === 'fixed' ? 'fixed' : 'percent'
+  const numVal = Number(value)
+  const numMin = Number(minOrder ?? 0)
+  if (!Number.isFinite(numVal) || numVal <= 0) return res.status(400).json({ error: 'Giá trị giảm phải lớn hơn 0.' })
+  if (discType === 'percent' && numVal > 100) return res.status(400).json({ error: 'Mã giảm phần trăm không được vượt quá 100%.' })
+  if (!Number.isFinite(numMin) || numMin < 0) return res.status(400).json({ error: 'Đơn tối thiểu không được âm.' })
+
   const id = `d-${Date.now()}`
-  const upper = String(code).trim().toUpperCase()
+  const upper = String(code).trim().toUpperCase().replace(/\s+/g, '')
   try {
     db.prepare(`
       INSERT INTO discounts (id, code, type, value, min_order, active, used_count, description)
       VALUES (?, ?, ?, ?, ?, 1, 0, ?)
-    `).run(id, upper, type === 'fixed' ? 'fixed' : 'percent', Number(value) || 10, Number(minOrder) || 0, description || `Ưu đãi ${upper}`)
+    `).run(id, upper, discType, Math.round(numVal), Math.round(numMin), String(description || `Ưu đãi ${upper}`).trim())
     const d = db.prepare('SELECT * FROM discounts WHERE id = ?').get(id)
     res.status(201).json({
       id: d.id, code: d.code, type: d.type, value: d.value, minOrder: d.min_order,
@@ -1015,6 +1090,8 @@ app.post('/api/admin/discounts', requireAdmin, (req, res) => {
 })
 
 app.patch('/api/admin/discounts/:id/toggle', requireAdmin, (req, res) => {
+  const existing = db.prepare('SELECT id FROM discounts WHERE id = ?').get(req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy mã giảm giá.' })
   db.prepare('UPDATE discounts SET active = CASE WHEN active = 1 THEN 0 ELSE 1 END WHERE id = ?').run(req.params.id)
   const d = db.prepare('SELECT * FROM discounts WHERE id = ?').get(req.params.id)
   res.json({
@@ -1024,6 +1101,8 @@ app.patch('/api/admin/discounts/:id/toggle', requireAdmin, (req, res) => {
 })
 
 app.delete('/api/admin/discounts/:id', requireAdmin, (req, res) => {
+  const existing = db.prepare('SELECT id FROM discounts WHERE id = ?').get(req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy mã giảm giá.' })
   db.prepare('DELETE FROM discounts WHERE id = ?').run(req.params.id)
   res.json({ ok: true })
 })
@@ -1037,6 +1116,8 @@ app.get('/api/admin/users', requireAdmin, (_req, res) => {
 app.patch('/api/admin/users/:id/role', requireAdminOnly, (req, res) => {
   const role = String(req.body?.role || '')
   if (!['Admin', 'Staff', 'Customer'].includes(role)) return res.status(400).json({ error: 'Vai trò không hợp lệ.' })
+  const target = db.prepare('SELECT id FROM users WHERE id = ?').get(req.params.id)
+  if (!target) return res.status(404).json({ error: 'Không tìm thấy người dùng.' })
   if (req.params.id === req.user.id && role !== 'Admin') {
     return res.status(400).json({ error: 'Không thể tự hạ quyền tài khoản Admin đang đăng nhập.' })
   }
@@ -1060,6 +1141,8 @@ app.get('/api/admin/inquiries', requireAdmin, (_req, res) => {
 })
 
 app.patch('/api/admin/inquiries/:id', requireAdmin, (req, res) => {
+  const existing = db.prepare('SELECT id FROM contact_inquiries WHERE id = ?').get(req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy yêu cầu liên hệ.' })
   const status = req.body?.status === 'Replied' ? 'Replied' : 'New'
   db.prepare('UPDATE contact_inquiries SET status = ? WHERE id = ?').run(status, req.params.id)
   const r = db.prepare('SELECT * FROM contact_inquiries WHERE id = ?').get(req.params.id)

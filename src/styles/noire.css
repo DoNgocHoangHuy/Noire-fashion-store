@@ -121,7 +121,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   gap: 16px;
 }
 
-.header-nav { display: flex; align-items: center; gap: 24px; }
+.header-nav { display: flex; align-items: center; gap: 22px; }
 .header-link {
   position: relative;
   font-size: 12.5px;
@@ -130,6 +130,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-weight: 500;
   padding: 6px 0;
   opacity: 0.9;
+  white-space: nowrap;
   transition: opacity 200ms var(--ease), color 200ms var(--ease);
 }
 .header-link::after {
@@ -184,6 +185,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
   opacity: 0.92;
   transition: opacity 200ms var(--ease), color 200ms var(--ease), background-color 200ms var(--ease);
 }
@@ -1484,6 +1486,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   transition: border-color 220ms var(--ease);
 }
 .auth-uline-input::placeholder { color: rgba(87, 84, 79, 0.55); }
+.auth-uline-input.is-invalid { border-bottom-color: #b91c1c; }
 .auth-uline-bar {
   position: absolute;
   left: 0;
@@ -2433,6 +2436,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   color: #991b1b;
 }
 .adm-btn.sm { height: 32px; padding: 0 11px; font-size: 12.5px; }
+.adm-mobile-only { display: none; }
 
 .adm-filter-row {
   display: flex;
@@ -2651,6 +2655,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 /* ---------- Responsive ---------- */
+@media (max-width: 1220px) {
+  .container { padding-inline: 24px; }
+  .header-nav { gap: 14px; }
+  .header-link { font-size: 12px; letter-spacing: 0.04em; }
+  .header-actions { gap: 6px; }
+  .icon-action { padding: 6px 7px; }
+  .brand-mark-main { font-size: 24px; }
+}
+
 @media (max-width: 1120px) {
   .product-grid, .cat-grid, .admin-kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .auth-stage { grid-template-columns: 1fr; }
@@ -2673,7 +2686,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .admin-shell, .adm-shell, .adm-charts-grid, .adm-split-grid { grid-template-columns: 1fr; }
   .adm-kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .adm-sidebar { position: static; height: auto; flex-direction: row; overflow-x: auto; padding: 10px; border-radius: 16px; }
-  .adm-nav-list { flex-direction: row; overflow-x: auto; }
+  .adm-nav-list { flex-direction: row; overflow-x: auto; gap: 4px; }
+  .adm-nav-group-label { display: none; }
+  .adm-mobile-only { display: inline-flex; }
   .adm-topbar { flex-wrap: wrap; }
   .adm-topbar-actions { width: 100%; flex-wrap: wrap; }
   .adm-search-wrap { flex: 1; min-width: 180px; }
@@ -2730,12 +2745,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .mobile-sticky-atc { display: flex; }
   .page-detail-pad { padding-bottom: 112px !important; }
 
-  /* P1.6: Compact Login on mobile so Email + Password + Submit fit in first screen */
+  .hero-scrim {
+    background:
+      linear-gradient(180deg, rgba(14, 14, 14, 0.52) 0%, rgba(14, 14, 14, 0.45) 45%, rgba(14, 14, 14, 0.88) 100%);
+  }
+
+  /* Compact Login on mobile so Email + Password + Submit fit cleanly without cropping model face */
   .auth-stage { padding-top: 64px; min-height: auto; }
-  .auth-runway { min-height: 108px; max-height: 120px; }
+  .auth-runway { min-height: 112px; max-height: 124px; }
+  .auth-runway-photo { object-position: center 6%; }
   .auth-runway-canvas { padding: 14px 18px; justify-content: flex-end; }
   .auth-runway-top, .auth-runway-desc, .auth-look-bars { display: none; }
-  .auth-runway-title { font-size: 22px; line-height: 1.15; }
+  .auth-runway-title { font-size: 21px; line-height: 1.15; }
   .auth-salon { padding: 18px 18px 32px; gap: 14px; }
   .auth-salon-head { display: none; }
   .auth-salon-main { gap: 14px; margin: 0; }
@@ -2749,7 +2770,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 @media (max-width: 520px) {
-  .product-grid, .product-grid.cols-3, .cat-grid, .footer-grid, .admin-kpi-grid, .atelier-hero-metrics, .craft-steps-grid, .atelier-photo-duo, .boutique-card { grid-template-columns: 1fr; }
+  .product-grid, .product-grid.cols-3, .cat-grid, .footer-grid, .admin-kpi-grid, .adm-kpi-grid, .atelier-hero-metrics, .craft-steps-grid, .atelier-photo-duo, .boutique-card { grid-template-columns: 1fr; }
   /* P1.5: Single-column Bento categories at <=520px so every category title displays completely */
   .bento-cats { grid-template-columns: 1fr; gap: 12px; }
   .bento-card, .bento-card.tall, .bento-card.wide { aspect-ratio: 16 / 10; min-height: 172px; }
