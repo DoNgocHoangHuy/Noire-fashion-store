@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { NotFound } from './NotFound'
 
 const POLICIES: Record<string, { title: string; subtitle: string; sections: { heading: string; body: string }[] }> = {
   privacy: {
@@ -59,7 +61,13 @@ const POLICIES: Record<string, { title: string; subtitle: string; sections: { he
 
 export function Policy() {
   const { type } = useParams()
-  const doc = POLICIES[type ?? 'privacy'] ?? POLICIES.privacy
+  const doc = type ? POLICIES[type] : undefined
+
+  useEffect(() => {
+    if (doc) document.title = `${doc.title} | NOIRÉ`
+  }, [doc])
+
+  if (!doc) return <NotFound />
 
   return (
     <div className="page-offset" style={{ paddingBottom: 88 }}>

@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Heart, Menu, Search, Shield, ShoppingBag, User, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useStore } from '../context/StoreContext'
+import { useFocusTrap } from '../utils/useFocusTrap'
 
 export function Header() {
   const { pathname } = useLocation()
   const { cartCount, wishlist, setCartOpen, setSearchOpen, currentUser } = useStore()
   const [scrolled, setScrolled] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const mobileMenuRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(mobileMenuRef, mobileOpen)
 
   const isHome = pathname === '/' || pathname === '/collections' || pathname === '/about'
   const isTransparent = isHome && !scrolled && !mobileOpen
@@ -135,6 +138,7 @@ export function Header() {
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
+            ref={mobileMenuRef}
             role="dialog"
             aria-modal="true"
             aria-label="Menu di động"

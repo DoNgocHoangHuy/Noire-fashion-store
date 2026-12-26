@@ -4,11 +4,14 @@ import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
+import { useFocusTrap } from '../utils/useFocusTrap'
 import { MediaPlaceholder } from './MediaBox'
 
 export function CartDrawer() {
   const { cart, products, loadingProducts, cartOpen, setCartOpen, cartSubtotal, updateCartQty, removeFromCart } = useStore()
+  const drawerRef = useRef<HTMLElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
+  useFocusTrap(drawerRef, cartOpen)
   const freeShipGoal = 2000000
   const remaining = Math.max(0, freeShipGoal - cartSubtotal)
   const progress = Math.min(100, Math.round((cartSubtotal / freeShipGoal) * 100))
@@ -43,6 +46,7 @@ export function CartDrawer() {
             onClick={() => setCartOpen(false)}
           />
           <motion.aside
+            ref={drawerRef}
             role="dialog"
             aria-modal="true"
             className="cart-drawer"

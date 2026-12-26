@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ChevronDown, Heart, Ruler, ShieldCheck, ShoppingBag, Truck, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { ChevronDown, Heart, Minus, Plus, Ruler, ShieldCheck, ShoppingBag, Truck, X, ZoomIn } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
+import { useFocusTrap } from '../utils/useFocusTrap'
 
 export function ProductDetail() {
   const { slug } = useParams()
@@ -19,21 +19,41 @@ export function ProductDetail() {
   const [selectedColorIdx, setSelectedColorIdx] = useState(0)
   const [activeThumbIdx, setActiveThumbIdx] = useState(0)
   const [selectedSize, setSelectedSize] = useState(cached?.sizes[0] ?? 'M')
-  const [openAcc, setOpenAcc] = useState<'material' | 'care' | 'shipping'>('material')
+  const [qty, setQty] = useState(1)
+  const [openAcc, setOpenAcc] = useState<'material' | 'care' | 'shipping' | null>('material')
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false)
+  const [zoomOpen, setZoomOpen] = useState(false)
 
+  const sizeModalRef = useRef<HTMLDivElement>(null)
+  const zoomModalRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(sizeModalRef, sizeGuideOpen)
+  useFocusTrap(zoomModalRef, zoomOpen)
+
+  // Immediately hydrate from cached catalog on slug change so navigating related products never flashes blank
   useEffect(() => {
     if (!slug) return
     let active = true
     setNotFound(false)
-    setLoading(true)
-    apiRequest<Product>(`/api/products/${slug}`)
+    setSelectedColorIdx(0)
+    setActiveThumbIdx(0)
+    setQty(1)
+    setZoomOpen(false)
+
+    const hit = products.find((p) => p.slug === slug) ?? null
+    if (hit) {
+      setProduct(hit)
+      setSelectedSize(hit.sizes[0] ?? 'M')
+      setLoading(false)
+      document.title = `${hit.name} | NOIRÉ Men's Atelier`
+    } else {
+      setLoading(true)
+    }
+
+    apiRequest<Product>(`/api/products/${encodeURIComponent(slug)}`)
       .then((data) => {
         if (!active) return
         setProduct(data)
-        setSelectedColorIdx(0)
-        setActiveThumbIdx(0)
-        setSelectedSize(data.sizes[0] ?? 'M')
+        setSelectedSize((prev) => (data.sizes.includes(prev) ? prev : data.sizes[0] ?? 'M'))
         document.title = `${data.name} | NOIRÉ Men's Atelier`
       })
       .catch(() => {
@@ -44,23 +64,26 @@ export function ProductDetail() {
       .finally(() => {
         if (active) setLoading(false)
       })
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo({ top: 0 })
     return () => { active = false }
   }, [slug])
 
   useEffect(() => {
-    if (!sizeGuideOpen) return
+    if (!sizeGuideOpen && !zoomOpen) return
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSizeGuideOpen(false)
+      if (e.key === 'Escape') {
+        setSizeGuideOpen(false)
+        setZoomOpen(false)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => {
       document.body.style.overflow = prev
       window.removeEventListener('keydown', onKey)
     }
-  }, [sizeGuideOpen])
+  }, [sizeGuideOpen, zoomOpen])
 
   if (notFound) {
     return (
@@ -92,11 +115,12 @@ export function ProductDetail() {
     ? activeVariant.gallery.filter(Boolean)
     : activeVariant?.image
       ? [activeVariant.image]
-      : product.images.filter(Boolean)
+      : []
   const mainImage = activeGallery[activeThumbIdx] ?? activeGallery[0] ?? ''
   const isWished = wishlist.includes(product.id)
   const isPants = product.category === 'shorts' || product.category === 'trousers'
   const isSuit = product.category === 'suits'
+  const maxQty = Math.max(1, product.stock)
 
   function handleSelectColor(idx: number) {
     setSelectedColorIdx(idx)
@@ -105,7 +129,7 @@ export function ProductDetail() {
 
   function handleAddCurrent() {
     if (!product) return
-    addToCart(product.id, selectedSize, activeVariant?.name ?? 'Mặc định', activeVariant?.image ?? product.images[0], 1)
+    addToCart(product.id, selectedSize, activeVariant?.name ?? 'Mặc định', activeVariant?.image || '', qty)
   }
 
   const related = products.filter((p) => p.id !== product.id && p.category === product.category).slice(0, 4)
@@ -114,7 +138,7 @@ export function ProductDetail() {
   return (
     <div className="page-offset page-detail-pad" style={{ paddingBottom: 92 }}>
       <div className="container">
-        <nav aria-label="Đường dẫn" style={{ padding: '16px 0 24px', fontSize: 13, color: 'var(--stone)' }}>
+        <nav aria-label="Đường dẫn" style={{ padding: '8px 0 18px', fontSize: 13, color: 'var(--stone)' }}>
           <Link to="/">Trang chủ</Link> &nbsp;/&nbsp; <Link to="/shop">Cửa hàng</Link> &nbsp;/&nbsp;{' '}
           <span style={{ color: 'var(--charcoal)' }}>{product.name}</span>
         </nav>
@@ -123,17 +147,23 @@ export function ProductDetail() {
           <div>
             <div className="gallery-main">
               {mainImage ? (
-                <AnimatePresence mode="wait">
-                  <motion.img
-                    key={mainImage}
+                <>
+                  <img
                     src={mainImage}
                     alt={`${product.name} — ${activeVariant?.name ?? ''}`}
-                    initial={{ opacity: 0.25 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0.25 }}
-                    transition={{ duration: 0.28 }}
+                    style={{ cursor: 'zoom-in' }}
+                    onClick={() => setZoomOpen(true)}
                   />
-                </AnimatePresence>
+                  <button
+                    type="button"
+                    className="gallery-zoom-btn"
+                    onClick={() => setZoomOpen(true)}
+                    aria-label="Phóng to hình ảnh"
+                    title="Phóng to hình ảnh"
+                  >
+                    <ZoomIn size={16} />
+                  </button>
+                </>
               ) : (
                 <MediaPlaceholder />
               )}
@@ -172,8 +202,8 @@ export function ProductDetail() {
           <div className="detail-sticky">
             <div>
               <span className="eyebrow">{product.categoryLabel} · {product.sku}</span>
-              <h1 className="detail-title" style={{ marginTop: 8 }}>{product.name}</h1>
-              <div className="muted" style={{ fontSize: 14, marginTop: 6 }}>{product.subtitle}</div>
+              <h1 className="detail-title" style={{ marginTop: 6 }}>{product.name}</h1>
+              <div className="muted" style={{ fontSize: 14, marginTop: 4 }}>{product.subtitle}</div>
             </div>
 
             <div className="num" style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
@@ -183,10 +213,10 @@ export function ProductDetail() {
               )}
             </div>
 
-            <p style={{ margin: 0, color: 'var(--stone)', lineHeight: 1.75 }}>{product.description}</p>
+            <p style={{ margin: 0, color: 'var(--stone)', lineHeight: 1.7 }}>{product.description}</p>
 
             <div>
-              <div className="eyebrow" style={{ color: 'var(--charcoal)', marginBottom: 12 }}>
+              <div className="eyebrow" style={{ color: 'var(--charcoal)', marginBottom: 10 }}>
                 Màu sắc: <span style={{ color: 'var(--champagne-dark)' }}>{activeVariant?.name}</span>
               </div>
               <div className="color-ring-list">
@@ -205,7 +235,7 @@ export function ProductDetail() {
             </div>
 
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <span className="eyebrow" style={{ color: 'var(--charcoal)' }}>
                   Kích cỡ: <span style={{ color: 'var(--champagne-dark)' }}>{selectedSize}</span>
                 </span>
@@ -241,8 +271,34 @@ export function ProductDetail() {
               </div>
             </div>
 
-            <div style={{ fontSize: 13, color: product.stock > 5 ? '#166534' : '#991b1b', fontWeight: 500 }}>
-              {product.stock > 0 ? `Còn ${product.stock} sản phẩm sẵn sàng giao hàng` : 'Tạm hết hàng'}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ fontSize: 13, color: product.stock > 5 ? '#166534' : '#991b1b', fontWeight: 500 }}>
+                {product.stock > 0 ? `Còn ${product.stock} sản phẩm sẵn sàng giao hàng` : 'Tạm hết hàng'}
+              </div>
+              {product.stock > 0 && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                  <span className="muted" style={{ fontSize: 12.5 }}>Số lượng</span>
+                  <div className="qty-box">
+                    <button
+                      type="button"
+                      disabled={qty <= 1}
+                      onClick={() => setQty((q) => Math.max(1, q - 1))}
+                      aria-label="Giảm số lượng"
+                    >
+                      <Minus size={13} />
+                    </button>
+                    <span className="num">{qty}</span>
+                    <button
+                      type="button"
+                      disabled={qty >= maxQty}
+                      onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
+                      aria-label="Tăng số lượng"
+                    >
+                      <Plus size={13} />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 12 }}>
@@ -271,9 +327,14 @@ export function ProductDetail() {
 
             <div className="accordion">
               <div className="accordion-item">
-                <button type="button" className="accordion-btn" onClick={() => setOpenAcc('material')}>
+                <button
+                  type="button"
+                  className="accordion-btn"
+                  aria-expanded={openAcc === 'material'}
+                  onClick={() => setOpenAcc(openAcc === 'material' ? null : 'material')}
+                >
                   <span>Chất liệu &amp; Xuất xứ</span>
-                  <ChevronDown size={15} />
+                  <ChevronDown size={15} style={{ transform: openAcc === 'material' ? 'rotate(180deg)' : 'none', transition: 'transform 180ms' }} />
                 </button>
                 {openAcc === 'material' && (
                   <div className="accordion-body">
@@ -284,16 +345,26 @@ export function ProductDetail() {
                 )}
               </div>
               <div className="accordion-item">
-                <button type="button" className="accordion-btn" onClick={() => setOpenAcc('care')}>
+                <button
+                  type="button"
+                  className="accordion-btn"
+                  aria-expanded={openAcc === 'care'}
+                  onClick={() => setOpenAcc(openAcc === 'care' ? null : 'care')}
+                >
                   <span>Hướng dẫn bảo quản</span>
-                  <ChevronDown size={15} />
+                  <ChevronDown size={15} style={{ transform: openAcc === 'care' ? 'rotate(180deg)' : 'none', transition: 'transform 180ms' }} />
                 </button>
                 {openAcc === 'care' && <div className="accordion-body">{product.care}</div>}
               </div>
               <div className="accordion-item">
-                <button type="button" className="accordion-btn" onClick={() => setOpenAcc('shipping')}>
+                <button
+                  type="button"
+                  className="accordion-btn"
+                  aria-expanded={openAcc === 'shipping'}
+                  onClick={() => setOpenAcc(openAcc === 'shipping' ? null : 'shipping')}
+                >
                   <span>Vận chuyển &amp; Đổi trả</span>
-                  <ChevronDown size={15} />
+                  <ChevronDown size={15} style={{ transform: openAcc === 'shipping' ? 'rotate(180deg)' : 'none', transition: 'transform 180ms' }} />
                 </button>
                 {openAcc === 'shipping' && (
                   <div className="accordion-body">
@@ -328,9 +399,45 @@ export function ProductDetail() {
         </button>
       </div>
 
+      {/* Full-Size Image Lightbox Zoom */}
+      {zoomOpen && mainImage && (
+        <div className="drawer-backdrop modal-center" onClick={() => setZoomOpen(false)}>
+          <div
+            ref={zoomModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Ảnh phóng to ${product.name}`}
+            style={{ position: 'relative', maxWidth: 'min(900px, 94vw)', maxHeight: '90vh' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="icon-action"
+              onClick={() => setZoomOpen(false)}
+              aria-label="Đóng ảnh phóng to"
+              style={{
+                position: 'absolute',
+                top: 12,
+                right: 12,
+                background: 'rgba(17,17,17,0.78)',
+                color: '#ffffff',
+                zIndex: 2,
+              }}
+            >
+              <X size={20} />
+            </button>
+            <img
+              src={mainImage}
+              alt={`${product.name} — ${activeVariant?.name ?? ''}`}
+              style={{ maxWidth: '100%', maxHeight: '88vh', borderRadius: 14, objectFit: 'contain', background: '#141312' }}
+            />
+          </div>
+        </div>
+      )}
+
       {sizeGuideOpen && (
         <div className="drawer-backdrop modal-center" onClick={() => setSizeGuideOpen(false)}>
-          <div role="dialog" aria-modal="true" aria-label="Bảng quy đổi kích cỡ" className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div ref={sizeModalRef} role="dialog" aria-modal="true" aria-label="Bảng quy đổi kích cỡ" className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
               <div>
                 <span className="eyebrow">Hướng dẫn chọn cỡ</span>

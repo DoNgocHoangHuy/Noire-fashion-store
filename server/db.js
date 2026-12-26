@@ -220,37 +220,37 @@ function buildCatalog64() {
   // Helper to construct rich, distinct products per category with color-accurate verified images
   const V = {
     ssWhiteModel: { colorName: 'Trắng sứ Alabaster', colorHex: '#F7F5F0', image: '/images/ss-white.jpg', hover: '/images/tee-white-fold.jpg', gallery: ['/images/ss-white.jpg', '/images/tee-white-fold.jpg'] },
-    ssWhitePortrait: { colorName: 'Trắng ngà Ivory', colorHex: '#EFECE5', image: '/images/ss-polo-navy.jpg', hover: '/images/tee-white-fold.jpg', gallery: ['/images/ss-polo-navy.jpg', '/images/tee-white-fold.jpg'] },
+    ssWhitePortrait: { colorName: 'Trắng ngà Ivory', colorHex: '#EFECE5', image: '/images/ss-polo-navy.jpg', hover: '/images/ss-polo-navy.jpg', gallery: ['/images/ss-polo-navy.jpg'] },
     ssBlack: { colorName: 'Đen Obsidian', colorHex: '#151517', image: '/images/tee-black.jpg', hover: '/images/tee-black.jpg', gallery: ['/images/tee-black.jpg'] },
     ssNavy: { colorName: 'Xanh Navy Đêm', colorHex: '#182849', image: '/images/tee-navy.jpg', hover: '/images/tee-navy.jpg', gallery: ['/images/tee-navy.jpg'] },
     ssBurgundy: { colorName: 'Đỏ Rượu Bordeaux', colorHex: '#63161C', image: '/images/tee-burgundy.jpg', hover: '/images/tee-burgundy.jpg', gallery: ['/images/tee-burgundy.jpg'] },
 
-    lsShirtWhite: { colorName: 'Trắng sứ Alabaster', colorHex: '#F7F5F0', image: '/images/atelier-craft.jpg', hover: '/images/shirt-black.jpg', gallery: ['/images/atelier-craft.jpg', '/images/shirt-black.jpg', '/images/shirt-white.jpg'] },
-    lsShirtStripe: { colorName: 'Xanh Sọc Milano', colorHex: '#6D9BC3', image: '/images/shirt-gray.jpg', hover: '/images/shirt-white.jpg', gallery: ['/images/shirt-gray.jpg', '/images/shirt-white.jpg'] },
-    lsShirtChambray: { colorName: 'Xanh Chambray', colorHex: '#4E6B8A', image: '/images/ss-shirt.jpg', hover: '/images/shirt-white.jpg', gallery: ['/images/ss-shirt.jpg', '/images/shirt-white.jpg'] },
-    lsKnitIvory: { colorName: 'Trắng ngà Ivory', colorHex: '#EAE5D9', image: '/images/prod-knit.jpg', hover: '/images/cand-knit-black.jpg', gallery: ['/images/prod-knit.jpg', '/images/cand-knit-black.jpg'] },
-    lsKnitCharcoal: { colorName: 'Xám Than Melange', colorHex: '#3B3E3B', image: '/images/cand-knit-black.jpg', hover: '/images/prod-knit.jpg', gallery: ['/images/cand-knit-black.jpg', '/images/prod-knit.jpg'] },
+    lsShirtWhite: { colorName: 'Trắng sứ Alabaster', colorHex: '#F7F5F0', image: '/images/atelier-craft.jpg', hover: '/images/atelier-craft.jpg', gallery: ['/images/atelier-craft.jpg'] },
+    lsShirtStripe: { colorName: 'Xanh Sọc Milano', colorHex: '#6D9BC3', image: '/images/shirt-gray.jpg', hover: '/images/shirt-gray.jpg', gallery: ['/images/shirt-gray.jpg'] },
+    lsShirtChambray: { colorName: 'Xanh Chambray', colorHex: '#4E6B8A', image: '', hover: '', gallery: [] },
+    lsKnitIvory: { colorName: 'Trắng ngà Ivory', colorHex: '#EAE5D9', image: '/images/prod-knit.jpg', hover: '/images/prod-knit.jpg', gallery: ['/images/prod-knit.jpg'] },
+    lsKnitCharcoal: { colorName: 'Xám Than Melange', colorHex: '#3B3E3B', image: '/images/cand-knit-black.jpg', hover: '/images/cand-knit-black.jpg', gallery: ['/images/cand-knit-black.jpg'] },
 
-    owCamel: { colorName: 'Vàng cát Camel', colorHex: '#B8956A', image: '/images/coat-camel.jpg', hover: '/images/cand-coat-black.jpg', gallery: ['/images/coat-camel.jpg', '/images/blazer-navy.jpg'] },
-    owBlack: { colorName: 'Đen Obsidian', colorHex: '#17171A', image: '/images/cand-coat-black.jpg', hover: '/images/coat-camel.jpg', gallery: ['/images/cand-coat-black.jpg', '/images/blazer-black.jpg'] },
-    owOlive: { colorName: 'Xanh Olive Rừng', colorHex: '#56543E', image: '/images/coat-trench.jpg', hover: '/images/cand-coat-black.jpg', gallery: ['/images/coat-trench.jpg', '/images/cand-coat-black.jpg'] },
-    owTerracotta: { colorName: 'Nâu Đất Nung', colorHex: '#9C5B42', image: '/images/jacket-bomber.jpg', hover: '/images/coat-trench.jpg', gallery: ['/images/jacket-bomber.jpg', '/images/coat-camel.jpg'] },
-    owSandBlazer: { colorName: 'Vàng cát Sartorial', colorHex: '#C8A67A', image: '/images/blazer-navy.jpg', hover: '/images/coat-camel.jpg', gallery: ['/images/blazer-navy.jpg', '/images/coat-camel.jpg'] },
+    owCamel: { colorName: 'Vàng cát Camel', colorHex: '#B8956A', image: '', hover: '', gallery: [] },
+    owBlack: { colorName: 'Đen Obsidian', colorHex: '#17171A', image: '', hover: '', gallery: [] },
+    owOlive: { colorName: 'Xanh Olive Rừng', colorHex: '#56543E', image: '/images/coat-trench.jpg', hover: '/images/coat-trench.jpg', gallery: ['/images/coat-trench.jpg'] },
+    owTerracotta: { colorName: 'Nâu Đất Nung', colorHex: '#9C5B42', image: '/images/jacket-bomber.jpg', hover: '/images/jacket-bomber.jpg', gallery: ['/images/jacket-bomber.jpg'] },
+    owSandBlazer: { colorName: 'Vàng cát Sartorial', colorHex: '#C8A67A', image: '', hover: '', gallery: [] },
 
     shBlack: { colorName: 'Đen than', colorHex: '#1C222D', image: '', hover: '', gallery: [] },
     shSlate: { colorName: 'Xám đá Slate', colorHex: '#5A5E63', image: '', hover: '', gallery: [] },
     shKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '', hover: '', gallery: [] },
     shCream: { colorName: 'Kem Linen', colorHex: '#DDD5C4', image: '', hover: '', gallery: [] },
 
-    trBlack: { colorName: 'Đen than', colorHex: '#1E2631', image: '/images/trousers-black.jpg', hover: '/images/trousers-slate-clean.jpg', gallery: ['/images/trousers-black.jpg', '/images/trousers-slate-clean.jpg'] },
-    trSlate: { colorName: 'Xám đá Slate', colorHex: '#5A5E63', image: '/images/trousers-slate-clean.jpg', hover: '/images/trousers-black.jpg', gallery: ['/images/trousers-slate-clean.jpg', '/images/trousers-black.jpg'] },
-    trKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '/images/trousers-gray.jpg', hover: '/images/trousers-black.jpg', gallery: ['/images/trousers-gray.jpg', '/images/trousers-black.jpg'] },
+    trBlack: { colorName: 'Đen than', colorHex: '#1E2631', image: '', hover: '', gallery: [] },
+    trSlate: { colorName: 'Xám đá Slate', colorHex: '#5A5E63', image: '', hover: '', gallery: [] },
+    trKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '/images/trousers-gray.jpg', hover: '/images/trousers-gray.jpg', gallery: ['/images/trousers-gray.jpg'] },
 
-    suTuxedo: { colorName: 'Đen Midnight', colorHex: '#101116', image: '/images/hero-smoking.jpg', hover: '/images/blazer-black.jpg', gallery: ['/images/hero-smoking.jpg', '/images/blazer-black.jpg'] },
-    suBlack: { colorName: 'Đen Obsidian', colorHex: '#15171E', image: '/images/blazer-black.jpg', hover: '/images/hero-smoking.jpg', gallery: ['/images/blazer-black.jpg', '/images/cand-coat-black.jpg'] },
-    suNavy: { colorName: 'Xanh Navy Đêm', colorHex: '#1A2E5A', image: '/images/knit-black.jpg', hover: '/images/cand-suit-gray.jpg', gallery: ['/images/knit-black.jpg', '/images/cand-suit-gray.jpg'] },
-    suCobalt: { colorName: 'Xanh Cobalt Ý', colorHex: '#24468A', image: '/images/cand-suit-gray.jpg', hover: '/images/knit-black.jpg', gallery: ['/images/cand-suit-gray.jpg', '/images/trousers-beige.jpg'] },
-    suCheck: { colorName: 'Xanh Caro Biella', colorHex: '#395680', image: '/images/trousers-beige.jpg', hover: '/images/cand-suit-gray.jpg', gallery: ['/images/trousers-beige.jpg', '/images/cand-suit-gray.jpg'] },
+    suTuxedo: { colorName: 'Đen Midnight', colorHex: '#101116', image: '/images/hero-smoking.jpg', hover: '/images/hero-smoking.jpg', gallery: ['/images/hero-smoking.jpg'] },
+    suBlack: { colorName: 'Đen Obsidian', colorHex: '#15171E', image: '/images/blazer-black.jpg', hover: '/images/blazer-black.jpg', gallery: ['/images/blazer-black.jpg'] },
+    suNavy: { colorName: 'Xanh Navy Đêm', colorHex: '#1A2E5A', image: '/images/knit-black.jpg', hover: '/images/knit-black.jpg', gallery: ['/images/knit-black.jpg'] },
+    suCobalt: { colorName: 'Xanh Cobalt Ý', colorHex: '#24468A', image: '/images/cand-suit-gray.jpg', hover: '/images/cand-suit-gray.jpg', gallery: ['/images/cand-suit-gray.jpg'] },
+    suCheck: { colorName: 'Xanh Caro Biella', colorHex: '#395680', image: '/images/trousers-beige.jpg', hover: '/images/trousers-beige.jpg', gallery: ['/images/trousers-beige.jpg'] },
   }
 
   const raw = [
@@ -385,9 +385,9 @@ function syncV3Catalog() {
     const categories = [
       ['short-sleeve', 'Áo tay ngắn', 'Polo dệt kim, Supima & sơ mi Cuban', '/images/ss-white.jpg', 1],
       ['long-sleeve', 'Áo tay dài', 'Sơ mi Giza 87 & len Cashmere 2-ply', '/images/prod-knit.jpg', 2],
-      ['outerwear', 'Áo khoác', 'Măng tô Cashmere, Trench & Parka', '/images/coat-camel.jpg', 3],
+      ['outerwear', 'Áo khoác', 'Măng tô Cashmere, Trench & Parka', '/images/coat-trench.jpg', 3],
       ['shorts', 'Quần đùi', 'Quần đùi tây xếp ly, Gurkha & Linen', '', 4],
-      ['trousers', 'Quần dài', 'Quần âu cạp cao, Chino & Selvedge', '/images/trousers-black.jpg', 5],
+      ['trousers', 'Quần dài', 'Quần âu cạp cao, Chino & Selvedge', '/images/trousers-gray.jpg', 5],
       ['suits', 'Suit & Vest', 'Tuxedo Le Smoking, 3 mảnh & Blazer Ý', '/images/hero-smoking.jpg', 6],
     ]
     for (const c of categories) insertCat.run(...c)
@@ -626,6 +626,54 @@ function syncV6RealSoldCounts() {
 }
 
 syncV6RealSoldCounts()
+
+function syncV7CleanMediaAndHover() {
+  const migrated = db.prepare("SELECT 1 FROM meta_migrations WHERE key = 'catalog_v7_clean_media_and_hover'").get()
+  if (migrated) return
+  db.exec('BEGIN')
+  try {
+    // 1. Update category covers away from misgendered/third-party-tagged photos
+    db.prepare("UPDATE categories SET image = '/images/coat-trench.jpg' WHERE slug = 'outerwear'").run()
+    db.prepare("UPDATE categories SET image = '/images/trousers-gray.jpg' WHERE slug = 'trousers'").run()
+
+    // 2. Remove disqualified images (women's coat, women's heart shirt, 3rd-party labels, suit-as-overcoat, Acne jeans-as-dress-trousers)
+    const disqualified = new Set([
+      '/images/coat-camel.jpg',
+      '/images/ss-shirt.jpg',
+      '/images/blazer-navy.jpg',
+      '/images/shirt-black.jpg',
+      '/images/shirt-white.jpg',
+      '/images/cand-coat-black.jpg',
+      '/images/trousers-slate-clean.jpg',
+      '/images/trousers-black.jpg',
+      '/images/shorts-navy.jpg',
+      '/images/shorts-cream.jpg',
+    ])
+
+    const allVars = db.prepare('SELECT id, image_url, hover_image_url, gallery_json FROM product_variants').all()
+    const updVar = db.prepare('UPDATE product_variants SET image_url = ?, hover_image_url = ?, gallery_json = ? WHERE id = ?')
+    for (const v of allVars) {
+      const nextImg = v.image_url && !disqualified.has(v.image_url) ? v.image_url : ''
+      if (!nextImg) {
+        updVar.run('', '', '[]', v.id)
+      } else if (nextImg === '/images/ss-white.jpg') {
+        // Same-color white folded tee hover is accurate
+        updVar.run('/images/ss-white.jpg', '/images/tee-white-fold.jpg', JSON.stringify(['/images/ss-white.jpg', '/images/tee-white-fold.jpg']), v.id)
+      } else {
+        // Keep hover & gallery strictly locked to the selected color (zero cross-color swapping!)
+        updVar.run(nextImg, nextImg, JSON.stringify([nextImg]), v.id)
+      }
+    }
+
+    db.prepare("INSERT INTO meta_migrations (key, applied_at) VALUES ('catalog_v7_clean_media_and_hover', ?)").run(new Date().toISOString())
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+syncV7CleanMediaAndHover()
 
 function buildSandboxQrSvg(orderCode, amount) {
   // Deterministic visual QR matrix SVG clearly labeled SANDBOX DEMO so no real money is ever sent to a stranger

@@ -5,13 +5,16 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { apiRequest, formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
+import { useFocusTrap } from '../utils/useFocusTrap'
 import { MediaPlaceholder } from './MediaBox'
 
 export function SearchOverlay() {
   const { searchOpen, setSearchOpen, products } = useStore()
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Product[]>([])
+  const overlayRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  useFocusTrap(overlayRef, searchOpen)
 
   useEffect(() => {
     if (!searchOpen) return
@@ -47,6 +50,7 @@ export function SearchOverlay() {
     <AnimatePresence>
       {searchOpen && (
         <motion.div
+          ref={overlayRef}
           role="dialog"
           aria-modal="true"
           aria-label="Tìm kiếm sản phẩm"

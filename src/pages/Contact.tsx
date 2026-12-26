@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -50,16 +50,38 @@ const FAQS = [
   },
 ] as const
 
-function tomorrowIso(): string {
+function formatLocalDate(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function todayLocalIso(): string {
+  return formatLocalDate(new Date())
+}
+
+function tomorrowLocalIso(): string {
   const d = new Date()
   d.setDate(d.getDate() + 1)
-  return d.toISOString().slice(0, 10)
+  return formatLocalDate(d)
+}
+
+function isStoreOpenNow(): boolean {
+  const now = new Date()
+  const minutes = now.getHours() * 60 + now.getMinutes()
+  return minutes >= 8 * 60 + 30 && minutes < 21 * 60
+}
+
+function isValidVnPhone(phone: string): boolean {
+  const digits = phone.replace(/[\s.-]/g, '')
+  return /^(0|\+84)([35789]\d{8}|2\d{8,9})$/.test(digits)
 }
 
 export function Contact() {
   const { currentUser, notify } = useStore()
   const [mode, setMode] = useState<'fitting' | 'inquiry'>('inquiry')
-  const [date, setDate] = useState(tomorrowIso())
+  const [date, setDate] = useState(tomorrowLocalIso())
   const [slot, setSlot] = useState<(typeof TIME_SLOTS)[number]>('15:30')
   const [service, setService] = useState<string>(FITTING_SERVICES[0])
   const [topic, setTopic] = useState<string>(SUPPORT_TOPICS[0])
@@ -77,6 +99,14 @@ export function Contact() {
     name: string
     dateTime?: string
   } | null>(null)
+  const storeOpen = isStoreOpenNow()
+
+  useEffect(() => {
+    if (!currentUser) return
+    setName((v) => v || currentUser.fullName)
+    setPhone((v) => v || currentUser.phone)
+    setEmail((v) => v || currentUser.email)
+  }, [currentUser])
 
   function copyText(key: string, value: string) {
     void navigator.clipboard?.writeText(value)
@@ -87,6 +117,10 @@ export function Contact() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (!isValidVnPhone(phone)) {
+      notify('Số điện thoại không đúng định dạng Việt Nam (ví dụ 0912345678).', 'error')
+      return
+    }
     setSending(true)
     const composedTopic = mode === 'fitting' ? `Đặt lịch thử đồ · ${service}` : topic
     const composedMessage =
@@ -184,7 +218,7 @@ export function Contact() {
                           id="ct-date"
                           type="date"
                           required
-                          min={new Date().toISOString().slice(0, 10)}
+                          min={todayLocalIso()}
                           value={date}
                           onChange={(e) => setDate(e.target.value)}
                         />
@@ -278,10 +312,10 @@ export function Contact() {
             </div>
 
             <div className="boutique-visual-box" style={{ marginBottom: 0 }}>
-              <img src="/images/atelier-craft.jpg" alt="Cửa hàng NOIRÉ TP. Quảng Ngãi" />
+              <img src="/images/hero-smoking.jpg" alt="Cửa hàng NOIRÉ TP. Quảng Ngãi" />
               <div className="boutique-status-badge">
-                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#4ade80' }} />
-                <span>Mở cửa · 08:30 – 21:00</span>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: storeOpen ? '#4ade80' : '#f59e0b' }} />
+                <span>{storeOpen ? 'Đang mở cửa · 08:30 – 21:00' : 'Đã đóng cửa · Mở lại lúc 08:30'}</span>
               </div>
             </div>
 

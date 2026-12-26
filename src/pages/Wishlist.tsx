@@ -8,15 +8,19 @@ import { useStore } from '../context/StoreContext'
 export function Wishlist() {
   const { wishlist, products, currentUser, toggleWishlist, addToCart } = useStore()
   const [chosenSizes, setChosenSizes] = useState<Record<string, string>>({})
+  const [chosenColors, setChosenColors] = useState<Record<string, number>>({})
   const items = products.filter((p) => wishlist.includes(p.id))
 
   async function handleMoveToCart(prodId: string) {
     const p = items.find((x) => x.id === prodId)
     if (!p) return
-    const v = p.colors[0]
+    const cIdx = chosenColors[p.id] ?? 0
+    const v = p.colors[cIdx] ?? p.colors[0]
     const sz = chosenSizes[p.id] ?? p.sizes[Math.min(1, p.sizes.length - 1)] ?? p.sizes[0] ?? 'M'
-    addToCart(p.id, sz, v?.name ?? 'Mặc định', v?.image ?? p.images[0], 1)
-    await toggleWishlist(p.id)
+    const added = addToCart(p.id, sz, v?.name ?? 'Mặc định', v?.image || '', 1)
+    if (added) {
+      await toggleWishlist(p.id)
+    }
   }
 
   return (
@@ -31,7 +35,7 @@ export function Wishlist() {
           <div className="panel-box" style={{ textAlign: 'center', padding: '72px 24px' }}>
             <Heart size={36} strokeWidth={1.2} color="#57544f" style={{ margin: '0 auto 14px' }} />
             <p className="muted" style={{ marginBottom: 22 }}>Vui lòng đăng nhập để đồng bộ danh sách yêu thích với tài khoản của bạn.</p>
-            <Link to="/account" className="btn-lux">Đăng nhập ngay</Link>
+            <Link to="/account?redirect=/wishlist" className="btn-lux">Đăng nhập ngay</Link>
           </div>
         ) : items.length === 0 ? (
           <div className="panel-box" style={{ textAlign: 'center', padding: '72px 24px' }}>
@@ -42,13 +46,14 @@ export function Wishlist() {
         ) : (
           <div className="product-grid">
             {items.map((p) => {
-              const v = p.colors[0]
+              const colorIdx = chosenColors[p.id] ?? 0
+              const v = p.colors[colorIdx] ?? p.colors[0]
               const selectedSize = chosenSizes[p.id] ?? p.sizes[Math.min(1, p.sizes.length - 1)] ?? p.sizes[0] ?? 'M'
               return (
                 <article key={p.id} className="prod-card">
                   <Link to={`/product/${p.slug}`} className="prod-media">
-                    {v?.image || p.images[0] ? (
-                      <img src={v?.image || p.images[0]} alt={p.name} className="prod-img-primary" />
+                    {v?.image ? (
+                      <img src={v.image} alt={p.name} className="prod-img-primary" />
                     ) : (
                       <MediaPlaceholder />
                     )}
@@ -57,6 +62,26 @@ export function Wishlist() {
                     <span className="prod-cat">{p.categoryLabel}</span>
                     <Link to={`/product/${p.slug}`} className="prod-name">{p.name}</Link>
                     <div className="prod-price num">{formatVnd(p.price)}</div>
+
+                    {p.colors.length > 1 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                        <div className="color-dots" aria-label="Chọn màu">
+                          {p.colors.map((c, idx) => (
+                            <button
+                              key={c.name}
+                              type="button"
+                              className={`color-dot-btn${colorIdx === idx ? ' active' : ''}`}
+                              title={c.name}
+                              aria-label={`Chọn màu ${c.name}`}
+                              onClick={() => setChosenColors((prev) => ({ ...prev, [p.id]: idx }))}
+                            >
+                              <span className="color-dot" style={{ background: c.hex }} />
+                            </button>
+                          ))}
+                        </div>
+                        <span className="muted" style={{ fontSize: 12 }}>{v?.name}</span>
+                      </div>
+                    )}
 
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
                       {p.sizes.map((s) => (
@@ -76,9 +101,10 @@ export function Wishlist() {
                       <button
                         type="button"
                         className="btn-lux sm full"
+                        disabled={p.stock <= 0}
                         onClick={() => void handleMoveToCart(p.id)}
                       >
-                        <ShoppingBag size={13} /> Chuyển vào giỏ
+                        <ShoppingBag size={13} /> {p.stock <= 0 ? 'Tạm hết hàng' : 'Chuyển vào giỏ'}
                       </button>
                       <button
                         type="button"

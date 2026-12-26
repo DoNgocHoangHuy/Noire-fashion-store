@@ -73,11 +73,15 @@ export function Shop() {
   }, [drawerOpen])
 
   useEffect(() => {
+    setSearchInput(search)
+  }, [search])
+
+  useEffect(() => {
     const t = window.setTimeout(() => {
       if (searchInput.trim() !== search) setFilter({ search: searchInput.trim() || null })
     }, 240)
     return () => window.clearTimeout(t)
-  }, [searchInput])
+  }, [searchInput, search])
 
   useEffect(() => {
     const range = PRICE_RANGES.find((r) => r.id === priceId) ?? PRICE_RANGES[0]
@@ -97,7 +101,7 @@ export function Shop() {
       .catch(() => { if (active) setFiltered([]) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [category, size, colorGroup, priceId, search, sort, allProducts])
+  }, [category, size, colorGroup, priceId, search, sort])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
@@ -156,7 +160,7 @@ export function Shop() {
                 <button
                   type="button"
                   className={`filter-btn${category === 'all' ? ' active' : ''}`}
-                  onClick={() => { setFilter({ category: null, size: null }); setDrawerOpen(false) }}
+                  onClick={() => setFilter({ category: null, size: null })}
                 >
                   <span>Tất cả quần áo</span>
                   <span className="num">{allProducts.length}</span>
@@ -166,7 +170,7 @@ export function Shop() {
                     key={c.slug}
                     type="button"
                     className={`filter-btn${category === c.slug ? ' active' : ''}`}
-                    onClick={() => { setFilter({ category: c.slug, size: null }); setDrawerOpen(false) }}
+                    onClick={() => setFilter({ category: c.slug, size: null })}
                   >
                     <span>{c.name}</span>
                     <span className="num">{allProducts.filter((p) => p.category === c.slug).length}</span>
@@ -225,11 +229,30 @@ export function Shop() {
               </div>
             </div>
 
+            <div className="filter-drawer-foot">
+              <button
+                type="button"
+                className="btn-lux sm full"
+                onClick={() => setDrawerOpen(false)}
+              >
+                Áp dụng bộ lọc ({filtered.length} mẫu)
+              </button>
+              {activeChips.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-lux outline sm full"
+                  onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }); setDrawerOpen(false) }}
+                >
+                  Xoá toàn bộ bộ lọc
+                </button>
+              )}
+            </div>
+
             {activeChips.length > 0 && (
               <button
                 type="button"
-                className="btn-lux outline sm full"
-                onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }); setDrawerOpen(false) }}
+                className="btn-lux outline sm full desktop-clear-filters"
+                onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }) }}
               >
                 Xoá toàn bộ bộ lọc
               </button>
@@ -268,7 +291,7 @@ export function Shop() {
 
                 <button
                   type="button"
-                  className="size-chip"
+                  className="size-chip desktop-only-grid-toggle"
                   onClick={() => setCols(cols === 3 ? 4 : 3)}
                   title="Chuyển lưới 3 / 4 cột"
                   aria-label="Chuyển kiểu lưới"
@@ -306,9 +329,9 @@ export function Shop() {
               </div>
             ) : (
               <>
-                <div className={`product-grid${cols === 3 ? ' cols-3' : ''}`}>
+                <div className={`product-grid${cols === 3 ? ' cols-3' : ''}`} style={{ opacity: loading ? 0.55 : 1, transition: 'opacity 180ms' }}>
                   {pageItems.map((p, idx) => (
-                    <ProductCard key={p.id} product={p} index={idx} />
+                    <ProductCard key={p.id} product={p} index={idx} activeColorGroup={colorGroup || undefined} />
                   ))}
                 </div>
 

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, Calendar, Clock, MapPin, Scissors, Sparkles } from 'lucide-react'
 import { motion } from 'framer-motion'
+import { useStore } from '../context/StoreContext'
 
 const FABRICS = [
   {
@@ -102,6 +103,7 @@ const CRAFT_STEPS = [
 ] as const
 
 export function About() {
+  const { products } = useStore()
   const [activeFabricId, setActiveFabricId] = useState<(typeof FABRICS)[number]['id']>('wool')
   const [activeStepIdx, setActiveStepIdx] = useState(0)
 
@@ -112,7 +114,7 @@ export function About() {
     <>
       {/* 1. Cinematic Full-Bleed Maison Hero */}
       <section className="atelier-hero">
-        <img src="/images/coat-camel.jpg" alt="NOIRÉ Men's Atelier — Nghệ thuật may đo đương đại" className="atelier-hero-bg" />
+        <img src="/images/hero-smoking.jpg" alt="NOIRÉ Men's Atelier — Nghệ thuật may đo đương đại" className="atelier-hero-bg" />
         <div className="atelier-hero-scrim" />
 
         <div className="container atelier-hero-inner">
@@ -183,7 +185,7 @@ export function About() {
                 dồn vào chất lượng sợi vải, khuy sừng tự nhiên và lớp lót lụa Bemberg thoáng khí.
               </p>
               <Link to="/shop" className="section-link">
-                Khám phá 64 thiết kế hiện hành <ArrowRight size={14} />
+                Khám phá {products.length > 0 ? `${products.length} ` : ''}thiết kế hiện hành <ArrowRight size={14} />
               </Link>
             </div>
 
@@ -364,7 +366,7 @@ export function About() {
                 </div>
               </div>
               <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.7 }}>
-                Không gian thử đồ thoải mái với trọn bộ 64 thiết kế quần áo nam, khu chọn vải trực tiếp và hỗ trợ chỉnh phom miễn phí trong 30 ngày.
+                Không gian thử đồ thoải mái với trọn bộ {products.length > 0 ? `${products.length} ` : ''}thiết kế quần áo nam, khu chọn vải trực tiếp và hỗ trợ chỉnh phom miễn phí trong 30 ngày.
               </p>
               <Link to="/contact" className="btn-lux outline sm" style={{ alignSelf: 'flex-start' }}>
                 Xem chỉ đường &amp; Đặt lịch <ArrowRight size={14} />

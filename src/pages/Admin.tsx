@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -13,6 +13,7 @@ import { useStore } from '../context/StoreContext'
 import type {
   AdminDashboardStats, CategorySlug, ContactInquiry, DiscountCode, Order, OrderStatus, Product, UserProfile, UserRole,
 } from '../types'
+import { useFocusTrap } from '../utils/useFocusTrap'
 
 type AdminTab = 'dashboard' | 'products' | 'categories' | 'orders' | 'customers' | 'discounts' | 'inventory' | 'messages' | 'users'
 
@@ -66,6 +67,10 @@ export function Admin() {
   const [isCreatingProd, setIsCreatingProd] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [newDiscount, setNewDiscount] = useState({ code: '', type: 'percent' as 'percent' | 'fixed', value: '15', minOrder: '3000000', description: '' })
+  const inspectModalRef = useRef<HTMLDivElement>(null)
+  const editModalRef = useRef<HTMLFormElement>(null)
+  useFocusTrap(inspectModalRef, Boolean(inspectOrder))
+  useFocusTrap(editModalRef, Boolean(editingProd))
 
   const isStaffOrAdmin = Boolean(currentUser && (currentUser.role === 'Admin' || currentUser.role === 'Staff'))
   const isStrictAdmin = currentUser?.role === 'Admin'
@@ -1068,7 +1073,7 @@ export function Admin() {
       {/* Frosted Daylight Glass Order Detail Modal */}
       {inspectOrder && (
         <div className="drawer-backdrop modal-center" onClick={() => setInspectOrder(null)}>
-          <div role="dialog" aria-modal="true" className="adm-modal" onClick={(e) => e.stopPropagation()}>
+          <div ref={inspectModalRef} role="dialog" aria-modal="true" className="adm-modal" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
               <div>
                 <div className="adm-muted" style={{ fontSize: 12.5 }}>Chi tiết đơn hàng</div>
@@ -1129,7 +1134,7 @@ export function Admin() {
       {/* Frosted Daylight Glass Product Edit Modal */}
       {editingProd && (
         <div className="drawer-backdrop modal-center" onClick={() => setEditingProd(null)}>
-          <form role="dialog" aria-modal="true" className="adm-modal" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void saveProduct(e)}>
+          <form ref={editModalRef} role="dialog" aria-modal="true" className="adm-modal" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void saveProduct(e)}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
               <h3 className="serif" style={{ fontSize: 22, margin: 0, fontWeight: 500 }}>
                 {isCreatingProd ? 'Thêm sản phẩm mới' : 'Chỉnh sửa sản phẩm'}

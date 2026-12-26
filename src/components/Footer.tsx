@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
+import { useStore } from '../context/StoreContext'
 
 export function Footer() {
+  const { products } = useStore()
   return (
     <footer className="site-footer">
       <div className="container">
@@ -19,7 +21,7 @@ export function Footer() {
           <div>
             <h4 className="footer-head">Khám phá</h4>
             <div className="footer-links">
-              <Link to="/shop">Tất cả 64 mẫu quần áo</Link>
+              <Link to="/shop">Tất cả {products.length > 0 ? `${products.length} ` : ''}mẫu quần áo</Link>
               <Link to="/collections">Bộ sưu tập mới</Link>
               <Link to="/shop?category=short-sleeve">Áo tay ngắn</Link>
               <Link to="/shop?category=long-sleeve">Áo tay dài</Link>

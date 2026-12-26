@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Heart } from 'lucide-react'
 import { motion } from 'framer-motion'
@@ -7,13 +7,49 @@ import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
 import { MediaPlaceholder } from './MediaBox'
 
-export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
+const COLOR_GROUP_KEYWORDS: Record<string, string[]> = {
+  den: ['den', 'obsidian', 'midnight', 'charcoal'],
+  trang: ['trang', 'kem', 'ivory', 'alabaster'],
+  xanh: ['xanh', 'navy', 'cobalt', 'chambray', 'olive', 'caro'],
+  be: ['be', 'camel', 'khaki', 'vang', 'cat', 'nau'],
+  xam: ['xam', 'slate', 'melange'],
+  do: ['do', 'bordeaux', 'ruou'],
+}
+
+function normVi(s: string): string {
+  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+}
+
+export function ProductCard({
+  product,
+  index = 0,
+  activeColorGroup,
+}: {
+  product: Product
+  index?: number
+  activeColorGroup?: string
+}) {
   const { wishlist, toggleWishlist, addToCart } = useStore()
   const [selectedColorIdx, setSelectedColorIdx] = useState(0)
   const [hovered, setHovered] = useState(false)
 
+  // Automatically preview the swatch matching an active color filter on /shop
+  useEffect(() => {
+    if (!activeColorGroup) {
+      setSelectedColorIdx(0)
+      return
+    }
+    const kws = COLOR_GROUP_KEYWORDS[activeColorGroup]
+    if (!kws) return
+    const matchIdx = product.colors.findIndex((c) => {
+      const n = normVi(c.name)
+      return kws.some((kw) => n.includes(kw))
+    })
+    setSelectedColorIdx(matchIdx >= 0 ? matchIdx : 0)
+  }, [activeColorGroup, product.id, product.colors])
+
   const activeVariant = product.colors[selectedColorIdx] ?? product.colors[0]
-  const displayImage = hovered && activeVariant?.hoverImage ? activeVariant.hoverImage : (activeVariant?.image ?? product.images[0])
+  const displayImage = hovered && activeVariant?.hoverImage ? activeVariant.hoverImage : (activeVariant?.image || '')
   const isWished = wishlist.includes(product.id)
 
   return (
@@ -72,7 +108,7 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
                     product.id,
                     size,
                     activeVariant?.name ?? 'Mặc định',
-                    activeVariant?.image ?? product.images[0],
+                    activeVariant?.image || '',
                     1,
                   )
                 }
