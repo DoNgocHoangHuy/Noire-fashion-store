@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AlertCircle, Check, CheckCircle2, Clock, Copy, CreditCard, Gift, QrCode, ShieldCheck, Truck } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
+import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
 import type { Order } from '../types'
 
@@ -540,7 +541,11 @@ export function Checkout() {
                   return (
                     <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', fontSize: 13.5 }}>
                       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                        <img src={item.image || p.images[0]} alt={p.name} style={{ width: 48, height: 62, objectFit: 'cover', borderRadius: 6 }} />
+                        {item.image || p.images[0] ? (
+                          <img src={item.image || p.images[0]} alt={p.name} style={{ width: 48, height: 62, objectFit: 'cover', borderRadius: 6 }} />
+                        ) : (
+                          <MediaPlaceholder compact style={{ width: 48, height: 62 }} />
+                        )}
                         <div>
                           <strong>{p.name}</strong>
                           <div className="muted" style={{ fontSize: 12.5 }}>{item.color} · Cỡ {item.size} × {item.quantity}</div>

@@ -457,7 +457,7 @@ app.post('/api/orders', (req, res) => {
         .prepare('SELECT image_url FROM product_variants WHERE product_id = ? AND color_name = ?')
         .get(pRow.id, reqItem.color)
       const fallbackVar = db.prepare('SELECT image_url FROM product_variants WHERE product_id = ? ORDER BY sort_order ASC LIMIT 1').get(pRow.id)
-      const img = variant?.image_url || fallbackVar?.image_url || '/images/prod-knit.jpg'
+      const img = variant?.image_url || fallbackVar?.image_url || ''
 
       subtotal += pRow.price * qty
       resolvedItems.push({

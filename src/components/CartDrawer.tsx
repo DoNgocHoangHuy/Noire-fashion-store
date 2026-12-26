@@ -4,6 +4,7 @@ import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
+import { MediaPlaceholder } from './MediaBox'
 
 export function CartDrawer() {
   const { cart, products, cartOpen, setCartOpen, cartSubtotal, updateCartQty, removeFromCart } = useStore()
@@ -82,7 +83,11 @@ export function CartDrawer() {
                   const atMax = item.quantity >= prod.stock
                   return (
                     <div className="cart-row" key={item.key}>
-                      <img src={item.image || prod.images[0]} alt={prod.name} />
+                      {item.image || prod.images[0] ? (
+                        <img src={item.image || prod.images[0]} alt={prod.name} />
+                      ) : (
+                        <MediaPlaceholder compact style={{ width: 78, height: 100, borderRadius: 10 }} />
+                      )}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                           <Link

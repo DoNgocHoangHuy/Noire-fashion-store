@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { apiRequest, formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
+import { MediaPlaceholder } from './MediaBox'
 
 export function SearchOverlay() {
   const { searchOpen, setSearchOpen, products } = useStore()
@@ -95,7 +96,11 @@ export function SearchOverlay() {
                       style={{ display: 'grid', gap: 8 }}
                     >
                       <div style={{ aspectRatio: '3 / 4', overflow: 'hidden', borderRadius: 10, background: '#1e1e1e' }}>
-                        <img src={p.colors[0]?.image ?? p.images[0]} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} />
+                        {p.colors[0]?.image || p.images[0] ? (
+                          <img src={p.colors[0]?.image || p.images[0]} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} />
+                        ) : (
+                          <MediaPlaceholder dark />
+                        )}
                       </div>
                       <span className="serif" style={{ fontSize: 16, color: '#fff', lineHeight: 1.25 }}>{p.name}</span>
                       <span className="num" style={{ fontSize: 13.5, color: 'var(--champagne)' }}>{formatVnd(p.price)}</span>

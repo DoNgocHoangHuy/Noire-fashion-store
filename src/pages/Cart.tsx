@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Minus, Plus, Tag, Trash2 } from 'lucide-react'
 import { formatVnd } from '../api'
+import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
 
 export function Cart() {
@@ -80,7 +81,11 @@ export function Cart() {
                 const atMax = item.quantity >= prod.stock
                 return (
                   <div className="cart-row" key={item.key} style={{ gridTemplateColumns: '100px 1fr' }}>
-                    <img src={item.image || prod.images[0]} alt={prod.name} style={{ width: 100, height: 128 }} />
+                    {item.image || prod.images[0] ? (
+                      <img src={item.image || prod.images[0]} alt={prod.name} style={{ width: 100, height: 128 }} />
+                    ) : (
+                      <MediaPlaceholder style={{ width: 100, height: 128, borderRadius: 10 }} />
+                    )}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                         <div>

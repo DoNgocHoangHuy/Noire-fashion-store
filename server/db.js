@@ -217,9 +217,9 @@ function buildCatalog64() {
   const V = {
     ssWhiteModel: { colorName: 'Trắng sứ Alabaster', colorHex: '#F7F5F0', image: '/images/ss-white.jpg', hover: '/images/tee-white-fold.jpg', gallery: ['/images/ss-white.jpg', '/images/tee-white-fold.jpg'] },
     ssWhitePortrait: { colorName: 'Trắng ngà Ivory', colorHex: '#EFECE5', image: '/images/ss-polo-navy.jpg', hover: '/images/tee-white-fold.jpg', gallery: ['/images/ss-polo-navy.jpg', '/images/tee-white-fold.jpg'] },
-    ssBlack: { colorName: 'Đen Obsidian', colorHex: '#151517', image: '/images/tee-black.jpg', hover: '/images/tee-navy.jpg', gallery: ['/images/tee-black.jpg', '/images/shorts-navy.jpg'] },
-    ssNavy: { colorName: 'Xanh Navy Đêm', colorHex: '#182849', image: '/images/tee-navy.jpg', hover: '/images/tee-black.jpg', gallery: ['/images/tee-navy.jpg', '/images/shorts-navy.jpg'] },
-    ssBurgundy: { colorName: 'Đỏ Rượu Bordeaux', colorHex: '#63161C', image: '/images/tee-burgundy.jpg', hover: '/images/tee-black.jpg', gallery: ['/images/tee-burgundy.jpg', '/images/shorts-navy.jpg'] },
+    ssBlack: { colorName: 'Đen Obsidian', colorHex: '#151517', image: '/images/tee-black.jpg', hover: '/images/tee-black.jpg', gallery: ['/images/tee-black.jpg'] },
+    ssNavy: { colorName: 'Xanh Navy Đêm', colorHex: '#182849', image: '/images/tee-navy.jpg', hover: '/images/tee-navy.jpg', gallery: ['/images/tee-navy.jpg'] },
+    ssBurgundy: { colorName: 'Đỏ Rượu Bordeaux', colorHex: '#63161C', image: '/images/tee-burgundy.jpg', hover: '/images/tee-burgundy.jpg', gallery: ['/images/tee-burgundy.jpg'] },
 
     lsShirtWhite: { colorName: 'Trắng sứ Alabaster', colorHex: '#F7F5F0', image: '/images/atelier-craft.jpg', hover: '/images/shirt-black.jpg', gallery: ['/images/atelier-craft.jpg', '/images/shirt-black.jpg', '/images/shirt-white.jpg'] },
     lsShirtStripe: { colorName: 'Xanh Sọc Milano', colorHex: '#6D9BC3', image: '/images/shirt-gray.jpg', hover: '/images/shirt-white.jpg', gallery: ['/images/shirt-gray.jpg', '/images/shirt-white.jpg'] },
@@ -233,14 +233,14 @@ function buildCatalog64() {
     owTerracotta: { colorName: 'Nâu Đất Nung', colorHex: '#9C5B42', image: '/images/jacket-bomber.jpg', hover: '/images/coat-trench.jpg', gallery: ['/images/jacket-bomber.jpg', '/images/coat-camel.jpg'] },
     owSandBlazer: { colorName: 'Vàng cát Sartorial', colorHex: '#C8A67A', image: '/images/blazer-navy.jpg', hover: '/images/coat-camel.jpg', gallery: ['/images/blazer-navy.jpg', '/images/coat-camel.jpg'] },
 
-    shBlack: { colorName: 'Đen than', colorHex: '#1C222D', image: '/images/shorts-black.jpg', hover: '/images/shorts-slate.jpg', gallery: ['/images/shorts-black.jpg', '/images/shorts-slate.jpg'] },
-    shSlate: { colorName: 'Xám đá Slate', colorHex: '#5A5E63', image: '/images/shorts-slate.jpg', hover: '/images/shorts-black.jpg', gallery: ['/images/shorts-slate.jpg', '/images/shorts-black.jpg'] },
-    shKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '/images/shorts-khaki.jpg', hover: '/images/shorts-cream.jpg', gallery: ['/images/shorts-khaki.jpg', '/images/shorts-cream.jpg'] },
-    shCream: { colorName: 'Kem Linen', colorHex: '#DDD5C4', image: '/images/shorts-cream.jpg', hover: '/images/shorts-khaki.jpg', gallery: ['/images/shorts-cream.jpg', '/images/shorts-khaki.jpg'] },
+    shBlack: { colorName: 'Đen than', colorHex: '#1C222D', image: '', hover: '', gallery: [] },
+    shSlate: { colorName: 'Xám đá Slate', colorHex: '#5A5E63', image: '', hover: '', gallery: [] },
+    shKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '', hover: '', gallery: [] },
+    shCream: { colorName: 'Kem Linen', colorHex: '#DDD5C4', image: '', hover: '', gallery: [] },
 
     trBlack: { colorName: 'Đen than', colorHex: '#1E2631', image: '/images/trousers-black.jpg', hover: '/images/trousers-slate-clean.jpg', gallery: ['/images/trousers-black.jpg', '/images/trousers-slate-clean.jpg'] },
     trSlate: { colorName: 'Xám đá Slate', colorHex: '#5A5E63', image: '/images/trousers-slate-clean.jpg', hover: '/images/trousers-black.jpg', gallery: ['/images/trousers-slate-clean.jpg', '/images/trousers-black.jpg'] },
-    trKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '/images/trousers-gray.jpg', hover: '/images/trousers-black.jpg', gallery: ['/images/trousers-gray.jpg', '/images/shorts-cream.jpg'] },
+    trKhaki: { colorName: 'Be Khaki', colorHex: '#A49578', image: '/images/trousers-gray.jpg', hover: '/images/trousers-black.jpg', gallery: ['/images/trousers-gray.jpg', '/images/trousers-black.jpg'] },
 
     suTuxedo: { colorName: 'Đen Midnight', colorHex: '#101116', image: '/images/hero-smoking.jpg', hover: '/images/blazer-black.jpg', gallery: ['/images/hero-smoking.jpg', '/images/blazer-black.jpg'] },
     suBlack: { colorName: 'Đen Obsidian', colorHex: '#15171E', image: '/images/blazer-black.jpg', hover: '/images/hero-smoking.jpg', gallery: ['/images/blazer-black.jpg', '/images/cand-coat-black.jpg'] },
@@ -382,7 +382,7 @@ function syncV3Catalog() {
       ['short-sleeve', 'Áo tay ngắn', 'Polo dệt kim, Supima & sơ mi Cuban', '/images/ss-white.jpg', 1],
       ['long-sleeve', 'Áo tay dài', 'Sơ mi Giza 87 & len Cashmere 2-ply', '/images/prod-knit.jpg', 2],
       ['outerwear', 'Áo khoác', 'Măng tô Cashmere, Trench & Parka', '/images/coat-camel.jpg', 3],
-      ['shorts', 'Quần đùi', 'Quần đùi tây xếp ly, Gurkha & Linen', '/images/shorts-khaki.jpg', 4],
+      ['shorts', 'Quần đùi', 'Quần đùi tây xếp ly, Gurkha & Linen', '', 4],
       ['trousers', 'Quần dài', 'Quần âu cạp cao, Chino & Selvedge', '/images/trousers-black.jpg', 5],
       ['suits', 'Suit & Vest', 'Tuxedo Le Smoking, 3 mảnh & Blazer Ý', '/images/hero-smoking.jpg', 6],
     ]
@@ -547,6 +547,57 @@ function syncSeedPasswordsFromEnv() {
 
 syncSeedPasswordsFromEnv()
 
+function syncV5CleanShortsAndGallery() {
+  const migrated = db.prepare("SELECT 1 FROM meta_migrations WHERE key = 'catalog_v5_clean_shorts_and_gallery'").get()
+  if (migrated) return
+  const now = new Date().toISOString()
+  db.exec('BEGIN')
+  try {
+    // 1. Clear misassigned trouser images from shorts category & all 10 shorts products
+    db.prepare("UPDATE categories SET image = '' WHERE slug = 'shorts'").run()
+    db.prepare(`
+      UPDATE product_variants
+      SET image_url = '', hover_image_url = '', gallery_json = '[]'
+      WHERE product_id IN (SELECT id FROM products WHERE category = 'shorts')
+    `).run()
+
+    // 2. Remove misassigned shorts-navy.jpg (multi-tee flatlay) and shorts-cream.jpg (tie/belt) from ALL galleries
+    const allVars = db.prepare('SELECT id, image_url, hover_image_url, gallery_json FROM product_variants').all()
+    const updVar = db.prepare('UPDATE product_variants SET image_url = ?, hover_image_url = ?, gallery_json = ? WHERE id = ?')
+    const badImages = new Set(['/images/shorts-navy.jpg', '/images/shorts-cream.jpg'])
+    for (const v of allVars) {
+      let gallery = []
+      try { gallery = JSON.parse(v.gallery_json || '[]') } catch { gallery = [] }
+      const cleanedGallery = gallery.filter((img) => img && !badImages.has(img))
+      const nextImg = badImages.has(v.image_url) ? (cleanedGallery[0] || '') : v.image_url
+      const nextHover = badImages.has(v.hover_image_url) ? nextImg : v.hover_image_url
+      if (
+        nextImg !== v.image_url ||
+        nextHover !== v.hover_image_url ||
+        cleanedGallery.length !== gallery.length
+      ) {
+        updVar.run(nextImg, nextHover, JSON.stringify(cleanedGallery), v.id)
+      }
+    }
+
+    // 3. Also fix tee hover_image_url so solid tees don't swap to wrong color on hover
+    db.prepare(`
+      UPDATE product_variants
+      SET hover_image_url = image_url
+      WHERE product_id IN (SELECT id FROM products WHERE category = 'short-sleeve')
+        AND image_url IN ('/images/tee-black.jpg', '/images/tee-navy.jpg', '/images/tee-burgundy.jpg')
+    `).run()
+
+    db.prepare("INSERT INTO meta_migrations (key, applied_at) VALUES ('catalog_v5_clean_shorts_and_gallery', ?)").run(now)
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+syncV5CleanShortsAndGallery()
+
 function buildSandboxQrSvg(orderCode, amount) {
   // Deterministic visual QR matrix SVG clearly labeled SANDBOX DEMO so no real money is ever sent to a stranger
   const seed = `${orderCode}:${amount}`
@@ -624,9 +675,7 @@ export function hydrateProduct(row) {
       gallery: JSON.parse(v.gallery_json),
     }))
 
-  const images = variants.length > 0
-    ? Array.from(new Set(variants.flatMap((v) => v.gallery)))
-    : ['/images/prod-knit.jpg']
+  const images = Array.from(new Set(variants.flatMap((v) => v.gallery).filter(Boolean)))
 
   return {
     id: row.id,

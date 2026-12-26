@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Heart, ShoppingBag, Trash2 } from 'lucide-react'
 import { formatVnd } from '../api'
+import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
 
 export function Wishlist() {
@@ -46,7 +47,11 @@ export function Wishlist() {
               return (
                 <article key={p.id} className="prod-card">
                   <Link to={`/product/${p.slug}`} className="prod-media">
-                    <img src={v?.image ?? p.images[0]} alt={p.name} className="prod-img-primary" />
+                    {v?.image || p.images[0] ? (
+                      <img src={v?.image || p.images[0]} alt={p.name} className="prod-img-primary" />
+                    ) : (
+                      <MediaPlaceholder />
+                    )}
                   </Link>
                   <div className="prod-info">
                     <span className="prod-cat">{p.categoryLabel}</span>

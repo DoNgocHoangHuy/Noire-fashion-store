@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
+import { MediaPlaceholder } from './MediaBox'
 
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const { wishlist, toggleWishlist, addToCart } = useStore()
@@ -29,13 +30,17 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
         onMouseLeave={() => setHovered(false)}
       >
         <Link to={`/product/${product.slug}`} aria-label={product.name}>
-          <img
-            key={displayImage}
-            src={displayImage}
-            alt={`${product.name} - ${activeVariant?.name ?? ''}`}
-            className="prod-img-primary"
-            loading="lazy"
-          />
+          {displayImage ? (
+            <img
+              key={displayImage}
+              src={displayImage}
+              alt={`${product.name} - ${activeVariant?.name ?? ''}`}
+              className="prod-img-primary"
+              loading="lazy"
+            />
+          ) : (
+            <MediaPlaceholder />
+          )}
         </Link>
 
         <div className="prod-badges">

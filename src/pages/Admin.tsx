@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiRequest, formatVnd, uploadProductImage } from '../api'
+import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
 import type {
   AdminDashboardStats, CategorySlug, ContactInquiry, DiscountCode, Order, OrderStatus, Product, UserProfile, UserRole,
@@ -628,7 +629,11 @@ export function Admin() {
                           <tr key={p.id}>
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                <img src={p.colors[0]?.image ?? p.images[0]} alt={p.name} style={{ width: 38, height: 48, objectFit: 'cover', borderRadius: 6 }} />
+                                {p.colors[0]?.image || p.images[0] ? (
+                                  <img src={p.colors[0]?.image || p.images[0]} alt={p.name} style={{ width: 38, height: 48, objectFit: 'cover', borderRadius: 6 }} />
+                                ) : (
+                                  <MediaPlaceholder compact style={{ width: 38, height: 48 }} />
+                                )}
                                 <div>
                                   <strong style={{ fontWeight: 500 }}>{p.name}</strong>
                                   <div className="adm-muted" style={{ fontSize: 12 }}>{p.categoryLabel}</div>
@@ -677,7 +682,11 @@ export function Admin() {
                     return (
                       <div key={c.slug} className="adm-glass" style={{ padding: 0, overflow: 'hidden' }}>
                         <div style={{ height: 148, position: 'relative' }}>
-                          <img src={c.image} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} />
+                          {c.image ? (
+                            <img src={c.image} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} />
+                          ) : (
+                            <MediaPlaceholder />
+                          )}
                         </div>
                         <div style={{ padding: 18, display: 'grid', gap: 6 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -999,7 +1008,11 @@ export function Admin() {
               {inspectOrder.items.map((it, idx) => (
                 <div key={idx} className="adm-list-row">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <img src={it.image} alt={it.name} style={{ width: 38, height: 48, objectFit: 'cover', borderRadius: 6 }} />
+                    {it.image ? (
+                      <img src={it.image} alt={it.name} style={{ width: 38, height: 48, objectFit: 'cover', borderRadius: 6 }} />
+                    ) : (
+                      <MediaPlaceholder compact style={{ width: 38, height: 48 }} />
+                    )}
                     <div>
                       <strong style={{ fontWeight: 500 }}>{it.name}</strong>
                       <div className="adm-muted" style={{ fontSize: 12 }}>Cỡ {it.size} · {it.color} × {it.quantity}</div>
@@ -1118,7 +1131,11 @@ export function Admin() {
                       border: '1px solid rgba(17,17,17,0.08)',
                     }}
                   >
-                    <img src={c.image} alt={c.name} style={{ width: 42, height: 52, objectFit: 'cover', borderRadius: 6 }} />
+                    {c.image ? (
+                      <img src={c.image} alt={c.name} style={{ width: 42, height: 52, objectFit: 'cover', borderRadius: 6 }} />
+                    ) : (
+                      <MediaPlaceholder compact style={{ width: 42, height: 52 }} />
+                    )}
                     <div style={{ display: 'grid', gap: 6 }}>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <input value={c.name} onChange={(e) => setEditingProd({ ...editingProd, colors: editingProd.colors.map((x, i) => i === idx ? { ...x, name: e.target.value } : x) })} placeholder="Tên màu" style={{ flex: 1, height: 34 }} />

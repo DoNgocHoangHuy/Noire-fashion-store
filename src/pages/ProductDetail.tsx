@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ChevronDown, Heart, Ruler, ShieldCheck, ShoppingBag, Truck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { apiRequest, formatVnd } from '../api'
+import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
@@ -87,8 +88,12 @@ export function ProductDetail() {
   if (!product) return null
 
   const activeVariant = product.colors[selectedColorIdx] ?? product.colors[0]
-  const activeGallery = activeVariant?.gallery?.length ? activeVariant.gallery : [activeVariant?.image ?? product.images[0]]
-  const mainImage = activeGallery[activeThumbIdx] ?? activeGallery[0]
+  const activeGallery = activeVariant?.gallery?.length
+    ? activeVariant.gallery.filter(Boolean)
+    : activeVariant?.image
+      ? [activeVariant.image]
+      : product.images.filter(Boolean)
+  const mainImage = activeGallery[activeThumbIdx] ?? activeGallery[0] ?? ''
   const isWished = wishlist.includes(product.id)
   const isPants = product.category === 'shorts' || product.category === 'trousers'
   const isSuit = product.category === 'suits'
@@ -117,17 +122,21 @@ export function ProductDetail() {
         <div className="detail-grid">
           <div>
             <div className="gallery-main">
-              <AnimatePresence mode="wait">
-                <motion.img
-                  key={mainImage}
-                  src={mainImage}
-                  alt={`${product.name} — ${activeVariant?.name ?? ''}`}
-                  initial={{ opacity: 0.25 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0.25 }}
-                  transition={{ duration: 0.28 }}
-                />
-              </AnimatePresence>
+              {mainImage ? (
+                <AnimatePresence mode="wait">
+                  <motion.img
+                    key={mainImage}
+                    src={mainImage}
+                    alt={`${product.name} — ${activeVariant?.name ?? ''}`}
+                    initial={{ opacity: 0.25 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0.25 }}
+                    transition={{ duration: 0.28 }}
+                  />
+                </AnimatePresence>
+              ) : (
+                <MediaPlaceholder />
+              )}
               {activeVariant && (
                 <div className="gallery-color-pill">
                   <span

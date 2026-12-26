@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, Ruler } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { apiRequest, formatVnd } from '../api'
+import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 
@@ -146,7 +147,11 @@ export function Home() {
                 to={`/shop?category=${cat.slug}`}
                 className={`bento-card${idx === 0 ? ' tall' : idx === 5 ? ' wide' : ''}`}
               >
-                <img src={cat.image} alt={cat.name} loading="lazy" />
+                {cat.image ? (
+                  <img src={cat.image} alt={cat.name} loading="lazy" />
+                ) : (
+                  <MediaPlaceholder dark />
+                )}
                 <div className="bento-body">
                   <div>
                     <h3>{cat.name}</h3>

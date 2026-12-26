@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { formatVnd } from '../api'
+import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 
@@ -103,7 +104,11 @@ export function Collections() {
                   const v = p.colors[0]
                   return (
                     <div key={p.id} className="look-item">
-                      <img src={v?.image ?? p.images[0]} alt={p.name} />
+                      {v?.image || p.images[0] ? (
+                        <img src={v?.image || p.images[0]} alt={p.name} />
+                      ) : (
+                        <MediaPlaceholder compact style={{ width: 76, height: 96, borderRadius: 10 }} />
+                      )}
                       <div>
                         <div className="eyebrow" style={{ fontSize: 12 }}>{p.categoryLabel}</div>
                         <Link to={`/product/${p.slug}`} className="serif" style={{ fontSize: 18, fontWeight: 600, display: 'block', marginTop: 2 }}>

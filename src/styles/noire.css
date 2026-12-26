@@ -632,6 +632,39 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .prod-card:hover .prod-img-primary { transform: scale(1.04); }
 
+/* Clean Luxury Placeholder for Missing Product/Category Images */
+.img-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background: linear-gradient(160deg, #ece7dd 0%, #e1dace 100%);
+  color: var(--stone);
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.img-placeholder.dark {
+  background: linear-gradient(160deg, #21201d 0%, #151412 100%);
+  color: rgba(245, 242, 236, 0.72);
+}
+.img-placeholder.compact {
+  padding: 6px;
+  gap: 0;
+  border-radius: 6px;
+}
+.prod-media .img-placeholder,
+.gallery-main .img-placeholder,
+.bento-card .img-placeholder {
+  position: absolute;
+  inset: 0;
+}
+
 .prod-badges { position: absolute; top: 14px; left: 14px; z-index: 3; display: flex; gap: 6px; }
 .prod-badge {
   padding: 4px 10px;
@@ -2658,10 +2691,34 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .gallery-main { max-height: 62vh; }
   .mobile-sticky-atc { display: flex; }
   .page-detail-pad { padding-bottom: 112px !important; }
+
+  /* P1.6: Compact Login on mobile so Email + Password + Submit fit in first screen */
+  .auth-stage { padding-top: 64px; min-height: auto; }
+  .auth-runway { min-height: 108px; max-height: 120px; }
+  .auth-runway-canvas { padding: 14px 18px; justify-content: flex-end; }
+  .auth-runway-top, .auth-runway-desc, .auth-look-bars { display: none; }
+  .auth-runway-title { font-size: 22px; line-height: 1.15; }
+  .auth-salon { padding: 18px 18px 32px; gap: 14px; }
+  .auth-salon-head { display: none; }
+  .auth-salon-main { gap: 14px; margin: 0; }
+  .auth-mode-switch { gap: 18px; }
+  .auth-mode-btn.active { font-size: 23px; padding-bottom: 6px; }
+  .auth-mode-btn { font-size: 16px; padding-bottom: 6px; }
+  .auth-uline-field { margin-bottom: 12px; }
+  .auth-uline-input { height: 42px; font-size: 14px; }
+  .btn-atelier-sweep { height: 46px; }
+  .auth-salon-foot { padding-top: 14px; }
 }
 
 @media (max-width: 520px) {
   .product-grid, .product-grid.cols-3, .cat-grid, .footer-grid, .admin-kpi-grid, .atelier-hero-metrics, .craft-steps-grid, .atelier-photo-duo, .boutique-card { grid-template-columns: 1fr; }
+  /* P1.5: Single-column Bento categories at <=520px so every category title displays completely */
+  .bento-cats { grid-template-columns: 1fr; gap: 12px; }
+  .bento-card, .bento-card.tall, .bento-card.wide { aspect-ratio: 16 / 10; min-height: 172px; }
+  .bento-body { padding: 18px 20px; }
+  .bento-body > div { min-width: 0; }
+  .bento-body h3 { font-size: 21px; line-height: 1.2; word-break: normal; }
+  .bento-body p { font-size: 13px; }
   .hero-meta { display: none; }
 }
 
