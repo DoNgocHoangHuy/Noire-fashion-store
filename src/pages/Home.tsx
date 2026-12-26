@@ -27,7 +27,9 @@ export function Home() {
 
   const heroProduct = products.find((p) => p.sku === 'NR-SU-01') ?? products[0]
   const newCollection = products.filter((p) => p.isNew).slice(0, 4)
-  const bestSellers = [...products].sort((a, b) => b.soldCount - a.soldCount).slice(0, 4)
+  const bestSellers = [...products]
+    .sort((a, b) => b.soldCount - a.soldCount || Number(Boolean(b.bestSeller)) - Number(Boolean(a.bestSeller)))
+    .slice(0, 4)
   const fitResult = computeSmartSize(height, weight, fitPref)
 
   async function handleSubscribe(e: FormEvent) {

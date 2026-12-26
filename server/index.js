@@ -316,8 +316,9 @@ app.get('/api/products', (req, res) => {
     })
   }
 
-  if (sort === 'best') items.sort((a, b) => b.soldCount - a.soldCount)
-  else if (sort === 'price-asc') items.sort((a, b) => a.price - b.price)
+  if (sort === 'best') {
+    items.sort((a, b) => b.soldCount - a.soldCount || Number(Boolean(b.bestSeller)) - Number(Boolean(a.bestSeller)))
+  } else if (sort === 'price-asc') items.sort((a, b) => a.price - b.price)
   else if (sort === 'price-desc') items.sort((a, b) => b.price - a.price)
   else items.sort((a, b) => Number(Boolean(b.isNew)) - Number(Boolean(a.isNew)))
 
@@ -595,7 +596,14 @@ app.post('/api/newsletter', (req, res) => {
 app.get('/api/admin/dashboard', requireAdmin, (_req, res) => {
   const rev = db.prepare("SELECT COALESCE(SUM(total), 0) AS s FROM orders WHERE status != 'Cancelled'").get().s
   const orderCount = db.prepare('SELECT COUNT(*) AS c FROM orders').get().c
-  const sold = db.prepare('SELECT COALESCE(SUM(sold_count), 0) AS s FROM products').get().s
+  const sold = db
+    .prepare(`
+      SELECT COALESCE(SUM(oi.quantity), 0) AS s
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE o.status != 'Cancelled'
+    `)
+    .get().s
   const lowStock = db.prepare('SELECT COUNT(*) AS c FROM products WHERE stock <= 10').get().c
   const inquiryCount = db.prepare('SELECT COUNT(*) AS c FROM contact_inquiries').get().c
 

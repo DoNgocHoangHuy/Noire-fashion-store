@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CartDrawer } from './components/CartDrawer'
@@ -8,7 +8,6 @@ import { SearchOverlay } from './components/SearchOverlay'
 import { useStore } from './context/StoreContext'
 import { About } from './pages/About'
 import { Account } from './pages/Account'
-import { Admin } from './pages/Admin'
 import { Cart } from './pages/Cart'
 import { Checkout } from './pages/Checkout'
 import { Collections } from './pages/Collections'
@@ -20,6 +19,25 @@ import { ProductDetail } from './pages/ProductDetail'
 import { Shop } from './pages/Shop'
 import { TrackOrder } from './pages/TrackOrder'
 import { Wishlist } from './pages/Wishlist'
+
+const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })))
+
+function AdminFallback() {
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        background: '#F5F2EC',
+        color: '#111111',
+        fontSize: 14,
+      }}
+    >
+      Đang tải khu vực quản trị…
+    </div>
+  )
+}
 
 const PAGE_TITLES: Record<string, string> = {
   '/': "NOIRÉ — Men's Atelier | Thời trang nam hiện đại",
@@ -94,7 +112,14 @@ export default function App() {
             <Route path="/contact" element={<Contact />} />
             <Route path="/track-order" element={<TrackOrder />} />
             <Route path="/policy/:type" element={<Policy />} />
-            <Route path="/admin" element={<Admin />} />
+            <Route
+              path="/admin"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <Admin />
+                </Suspense>
+              }
+            />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </motion.main>

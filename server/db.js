@@ -356,7 +356,7 @@ function buildCatalog64() {
     featured: idx % 3 === 0 ? 1 : 0,
     isNew: item.isNew,
     bestSeller: item.best,
-    soldCount: item.sold,
+    soldCount: 0,
     variants: item.vars,
   }))
 }
@@ -597,6 +597,31 @@ function syncV5CleanShortsAndGallery() {
 }
 
 syncV5CleanShortsAndGallery()
+
+function syncV6RealSoldCounts() {
+  const migrated = db.prepare("SELECT 1 FROM meta_migrations WHERE key = 'catalog_v6_sync_sold_count'").get()
+  if (migrated) return
+  db.exec('BEGIN')
+  try {
+    db.exec('UPDATE products SET sold_count = 0')
+    db.exec(`
+      UPDATE products
+      SET sold_count = COALESCE((
+        SELECT SUM(oi.quantity)
+        FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id
+        WHERE oi.product_id = products.id AND o.status != 'Cancelled'
+      ), 0)
+    `)
+    db.prepare("INSERT INTO meta_migrations (key, applied_at) VALUES ('catalog_v6_sync_sold_count', ?)").run(new Date().toISOString())
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+syncV6RealSoldCounts()
 
 function buildSandboxQrSvg(orderCode, amount) {
   // Deterministic visual QR matrix SVG clearly labeled SANDBOX DEMO so no real money is ever sent to a stranger
