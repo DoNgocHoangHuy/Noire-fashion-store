@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Bell, ChevronDown, Heart, Minus, Plus, Ruler, ShieldCheck, ShoppingBag, Star, Truck, X, ZoomIn } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
+import { CompleteTheLook } from '../components/CompleteTheLook'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { ProductReviews } from '../components/ProductReviews'
@@ -496,6 +497,13 @@ export function ProductDetail() {
             </div>
           </div>
         </div>
+
+        <CompleteTheLook
+          currentProduct={product}
+          currentColorName={activeColorName}
+          currentSize={selectedSize}
+          currentImage={mainImage || activeVariant?.image || ''}
+        />
 
         <ProductReviews
           productId={product.id}
