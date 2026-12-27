@@ -249,7 +249,32 @@ export function Checkout() {
     }
     syncRemaining()
     const id = window.setInterval(syncRemaining, 1000)
-    return () => window.clearInterval(id)
+
+    // In real VietQR mode, poll server every 5s so SePay/Casso webhook confirmation updates the screen automatically
+    let pollId: number | null = null
+    if (!activeOrder.vietQr.isSandbox) {
+      pollId = window.setInterval(() => {
+        const headers: Record<string, string> = {}
+        if (paymentToken) headers['X-Payment-Token'] = paymentToken
+        apiRequest<Order>(`/api/orders/${encodeURIComponent(activeOrder.id)}`, { headers })
+          .then((ord) => {
+            if (ord.paymentStatus === 'Paid' || ord.status === 'Cancelled') {
+              sessionStorage.removeItem(PENDING_QR_KEY)
+              setActiveOrder(ord)
+              void Promise.all([reloadCatalog(), reloadMyOrders()])
+              if (ord.paymentStatus === 'Paid') {
+                notify(`Đã nhận chuyển khoản thành công cho đơn ${ord.code}!`, 'gold')
+              }
+            }
+          })
+          .catch(() => { /* ignore transient poll failures */ })
+      }, 5000)
+    }
+
+    return () => {
+      window.clearInterval(id)
+      if (pollId !== null) window.clearInterval(pollId)
+    }
   }, [activeOrder, paymentToken, reloadCatalog, reloadMyOrders, notify])
 
   const shippingFee = cartSubtotal >= 2000000 || cartSubtotal === 0 ? 0 : 45000

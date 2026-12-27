@@ -181,6 +181,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_order_events_order
     ON order_events (order_id, created_at);
 
+  CREATE TABLE IF NOT EXISTS webhook_transactions (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    order_id TEXT REFERENCES orders(id) ON DELETE SET NULL,
+    order_code TEXT,
+    amount INTEGER NOT NULL DEFAULT 0,
+    memo TEXT DEFAULT '',
+    outcome TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(provider, external_id)
+  );
+
   CREATE TABLE IF NOT EXISTS discounts (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,

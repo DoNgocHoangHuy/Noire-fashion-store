@@ -880,4 +880,105 @@ describe('NOIRÉ Core Backend Suite (Group A + F1)', () => {
     assert.equal(lookupRes.body.trackingCode, 'GHN-QN-889911')
     assert.equal(lookupRes.body.events.length, 4)
   })
+
+  it('C1: auto-confirms bank transfer orders via SePay & Casso webhooks with auth, amount check & idempotency', async () => {
+    process.env.SEPAY_WEBHOOK_API_KEY = 'sepay-test-secret-key-999'
+    process.env.CASSO_SECURE_TOKEN = 'casso-test-secure-token-888'
+
+    const prod = (await api('/api/products/p-08')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 6 }),
+    })
+
+    // Order 1 (SePay test)
+    const o1 = (await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Khách SePay',
+        customerEmail: 'sepay.c1@example.com',
+        customerPhone: '0912000111',
+        address: '12 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'BankTransfer',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })).body
+    assert.equal(o1.paymentStatus, 'Unpaid')
+
+    // 1. Wrong API key -> 401
+    const badAuth = await api('/api/webhooks/sepay', {
+      method: 'POST',
+      headers: { Authorization: 'Apikey wrong-key' },
+      body: JSON.stringify({ id: 'SP-0', transferType: 'in', transferAmount: o1.total, content: `NOIRE ${o1.code}` }),
+    })
+    assert.equal(badAuth.status, 401)
+
+    // 2. Underpaid transfer -> does NOT mark Paid
+    const underpaid = await api('/api/webhooks/sepay', {
+      method: 'POST',
+      headers: { Authorization: `Apikey ${process.env.SEPAY_WEBHOOK_API_KEY}` },
+      body: JSON.stringify({ id: 'SP-UNDER', transferType: 'in', transferAmount: o1.total - 50000, content: `NOIRE ${o1.code}` }),
+    })
+    assert.equal(underpaid.status, 200)
+    assert.equal(underpaid.body.outcome, 'underpaid')
+    const stillUnpaid = db.prepare('SELECT payment_status FROM orders WHERE id = ?').get(o1.id)
+    assert.equal(stillUnpaid.payment_status, 'Unpaid')
+
+    // 3. Valid SePay transfer with dashes stripped from memo -> marks Paid & Processing
+    const strippedCode = o1.code.replace(/-/g, '')
+    const okSePay = await api('/api/webhooks/sepay', {
+      method: 'POST',
+      headers: { Authorization: `Apikey ${process.env.SEPAY_WEBHOOK_API_KEY}` },
+      body: JSON.stringify({ id: 'SP-1001', transferType: 'in', transferAmount: o1.total, content: `CK NOIRE ${strippedCode}` }),
+    })
+    assert.equal(okSePay.status, 200)
+    assert.equal(okSePay.body.matched, true)
+    assert.equal(okSePay.body.transactionId, 'SEPAY-SP-1001')
+
+    const paidO1 = db.prepare('SELECT status, payment_status, transaction_id FROM orders WHERE id = ?').get(o1.id)
+    assert.equal(paidO1.payment_status, 'Paid')
+    assert.equal(paidO1.status, 'Processing')
+
+    // 4. Duplicate SePay replay -> idempotent
+    const dupSePay = await api('/api/webhooks/sepay', {
+      method: 'POST',
+      headers: { Authorization: `Apikey ${process.env.SEPAY_WEBHOOK_API_KEY}` },
+      body: JSON.stringify({ id: 'SP-1001', transferType: 'in', transferAmount: o1.total, content: `CK NOIRE ${strippedCode}` }),
+    })
+    assert.equal(dupSePay.status, 200)
+    assert.equal(dupSePay.body.duplicate, true)
+
+    // 5. Order 2 (Casso batch webhook test)
+    const o2 = (await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Khách Casso',
+        customerEmail: 'casso.c1@example.com',
+        customerPhone: '0912000222',
+        address: '14 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'BankTransfer',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })).body
+
+    const okCasso = await api('/api/webhooks/casso', {
+      method: 'POST',
+      headers: { 'secure-token': process.env.CASSO_SECURE_TOKEN },
+      body: JSON.stringify({
+        error: 0,
+        data: [{ id: 5521, tid: 'CAS-7788', amount: o2.total, description: `NOIRE ${o2.code}` }],
+      }),
+    })
+    assert.equal(okCasso.status, 200)
+    assert.equal(okCasso.body.results[0].matched, true)
+    const paidO2 = db.prepare('SELECT status, payment_status, transaction_id FROM orders WHERE id = ?').get(o2.id)
+    assert.equal(paidO2.payment_status, 'Paid')
+    assert.equal(paidO2.status, 'Processing')
+    assert.equal(paidO2.transaction_id, 'CASSO-CAS-7788')
+  })
 })

@@ -1175,6 +1175,184 @@ app.post('/api/orders/:id/cancel-pending', (req, res) => {
   }
 })
 
+// ---------- Bank Transfer Auto-Reconciliation Webhooks (C1: SePay & Casso) ----------
+function extractOrderCodeFromMemo(memo) {
+  const raw = String(memo || '').toUpperCase()
+  const match = raw.match(/NR[\s-]?(\d{4})[\s-]?([A-Z0-9]{4,8})/)
+  if (!match) return null
+  return `NR-${match[1]}-${match[2]}`
+}
+
+function reconcileBankTransfer({ provider, externalId, amount, memo }) {
+  const safeProvider = provider === 'casso' ? 'casso' : 'sepay'
+  const extId = String(externalId || '').trim()
+  const safeAmount = Math.round(Number(amount) || 0)
+  const safeMemo = String(memo || '').slice(0, 400)
+
+  if (!extId) {
+    return { matched: false, outcome: 'invalid_id' }
+  }
+
+  const dup = db
+    .prepare('SELECT id, order_id, order_code, outcome FROM webhook_transactions WHERE provider = ? AND external_id = ?')
+    .get(safeProvider, extId)
+  if (dup) {
+    return { matched: dup.outcome === 'matched', duplicate: true, outcome: dup.outcome, orderCode: dup.order_code }
+  }
+
+  const extractedCode = extractOrderCodeFromMemo(safeMemo)
+  const compactCode = extractedCode ? extractedCode.replace(/-/g, '') : ''
+  const orderRow = compactCode
+    ? db.prepare("SELECT * FROM orders WHERE UPPER(REPLACE(code, '-', '')) = ?").get(compactCode)
+    : null
+
+  const logId = `wh-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
+  const now = new Date().toISOString()
+
+  if (!orderRow) {
+    db.prepare(`
+      INSERT INTO webhook_transactions (id, provider, external_id, order_id, order_code, amount, memo, outcome, created_at)
+      VALUES (?, ?, ?, NULL, ?, ?, ?, 'unmatched', ?)
+    `).run(logId, safeProvider, extId, extractedCode, safeAmount, safeMemo, now)
+    return { matched: false, outcome: 'unmatched', orderCode: extractedCode }
+  }
+
+  if (orderRow.status === 'Cancelled') {
+    db.prepare(`
+      INSERT INTO webhook_transactions (id, provider, external_id, order_id, order_code, amount, memo, outcome, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'order_cancelled', ?)
+    `).run(logId, safeProvider, extId, orderRow.id, orderRow.code, safeAmount, safeMemo, now)
+    return { matched: false, outcome: 'order_cancelled', orderCode: orderRow.code }
+  }
+
+  if (orderRow.payment_status === 'Paid') {
+    db.prepare(`
+      INSERT INTO webhook_transactions (id, provider, external_id, order_id, order_code, amount, memo, outcome, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'already_paid', ?)
+    `).run(logId, safeProvider, extId, orderRow.id, orderRow.code, safeAmount, safeMemo, now)
+    return { matched: false, outcome: 'already_paid', orderCode: orderRow.code }
+  }
+
+  if (safeAmount < orderRow.total) {
+    db.exec('BEGIN')
+    try {
+      db.prepare(`
+        INSERT INTO webhook_transactions (id, provider, external_id, order_id, order_code, amount, memo, outcome, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'underpaid', ?)
+      `).run(logId, safeProvider, extId, orderRow.id, orderRow.code, safeAmount, safeMemo, now)
+      recordOrderEvent(orderRow.id, {
+        status: orderRow.status,
+        title: `Chuyển khoản chưa đủ số tiền (${safeProvider.toUpperCase()})`,
+        note: `Nhận ${new Intl.NumberFormat('vi-VN').format(safeAmount)}₫ / cần ${new Intl.NumberFormat('vi-VN').format(orderRow.total)}₫ (Mã GD ${extId}).`,
+        actor: safeProvider,
+        createdAt: now,
+      })
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      throw err
+    }
+    return { matched: false, outcome: 'underpaid', orderCode: orderRow.code }
+  }
+
+  const txnId = `${safeProvider.toUpperCase()}-${extId}`.slice(0, 64)
+  const nextStatus = orderRow.status === 'Pending' ? 'Processing' : orderRow.status
+
+  db.exec('BEGIN')
+  try {
+    db.prepare("UPDATE orders SET payment_status = 'Paid', status = ?, transaction_id = ? WHERE id = ?").run(
+      nextStatus,
+      txnId,
+      orderRow.id,
+    )
+    db.prepare(`
+      INSERT INTO webhook_transactions (id, provider, external_id, order_id, order_code, amount, memo, outcome, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'matched', ?)
+    `).run(logId, safeProvider, extId, orderRow.id, orderRow.code, safeAmount, safeMemo, now)
+    recordOrderEvent(orderRow.id, {
+      status: nextStatus,
+      title: `Tự động xác nhận chuyển khoản (${safeProvider.toUpperCase()})`,
+      note: `Đã nhận đủ ${new Intl.NumberFormat('vi-VN').format(safeAmount)}₫ · Mã giao dịch: ${txnId}.`,
+      actor: safeProvider,
+      createdAt: now,
+    })
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderRow.id)
+  const hydrated = hydrateOrder(updated)
+  void sendOrderStatusEmail(
+    hydrated,
+    `Hệ thống đã tự động đối soát chuyển khoản thành công qua ${safeProvider.toUpperCase()} (Mã GD: ${txnId}).`,
+  )
+  return { matched: true, outcome: 'matched', orderId: orderRow.id, orderCode: orderRow.code, transactionId: txnId }
+}
+
+function handleSePayWebhook(req, res) {
+  const expectedKey = process.env.SEPAY_WEBHOOK_API_KEY?.trim()
+  if (!expectedKey) {
+    return res.status(503).json({ error: 'Webhook SePay chưa được cấu hình (thiếu SEPAY_WEBHOOK_API_KEY trong .env).' })
+  }
+  const authHeader = String(req.headers.authorization || '').trim()
+  const supplied = authHeader.toLowerCase().startsWith('apikey ')
+    ? authHeader.slice(7).trim()
+    : String(req.headers['x-webhook-secret'] || '').trim()
+  if (!supplied || !safeTokenEqual(supplied, expectedKey)) {
+    return res.status(401).json({ error: 'Xác thực webhook SePay không hợp lệ.' })
+  }
+
+  const payload = req.body || {}
+  if (payload.transferType && String(payload.transferType).toLowerCase() !== 'in') {
+    return res.json({ success: true, ignored: true, reason: 'outbound_transfer' })
+  }
+  const result = reconcileBankTransfer({
+    provider: 'sepay',
+    externalId: payload.id || payload.referenceCode || payload.transactionCode,
+    amount: payload.transferAmount ?? payload.amount,
+    memo: payload.content || payload.description || payload.code || '',
+  })
+  res.json({ success: true, provider: 'sepay', ...result })
+}
+
+function handleCassoWebhook(req, res) {
+  const expectedToken = process.env.CASSO_SECURE_TOKEN?.trim()
+  if (!expectedToken) {
+    return res.status(503).json({ error: 'Webhook Casso chưa được cấu hình (thiếu CASSO_SECURE_TOKEN trong .env).' })
+  }
+  const supplied = String(req.headers['secure-token'] || req.headers['x-webhook-secret'] || '').trim()
+  if (!supplied || !safeTokenEqual(supplied, expectedToken)) {
+    return res.status(401).json({ error: 'Xác thực webhook Casso không hợp lệ.' })
+  }
+
+  const txns = Array.isArray(req.body?.data) ? req.body.data : []
+  const results = []
+  for (const tx of txns) {
+    const amt = Number(tx?.amount || 0)
+    if (amt <= 0) continue
+    results.push(
+      reconcileBankTransfer({
+        provider: 'casso',
+        externalId: tx.tid || tx.id,
+        amount: amt,
+        memo: tx.description || tx.content || '',
+      }),
+    )
+  }
+  res.json({ success: true, provider: 'casso', processed: results.length, results })
+}
+
+app.post('/api/webhooks/sepay', handleSePayWebhook)
+app.post('/api/webhooks/casso', handleCassoWebhook)
+app.post('/api/webhooks/bank-transfer', (req, res) => {
+  if (req.headers['secure-token'] || Array.isArray(req.body?.data)) {
+    return handleCassoWebhook(req, res)
+  }
+  return handleSePayWebhook(req, res)
+})
+
 // ---------- Contact & Newsletter ----------
 app.post('/api/contact', (req, res) => {
   const ip = getClientIp(req)
