@@ -169,6 +169,18 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_restock_lookup
     ON restock_subscriptions (product_id, color_name, size, notified_at);
 
+  CREATE TABLE IF NOT EXISTS order_events (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    title TEXT NOT NULL,
+    note TEXT DEFAULT '',
+    actor TEXT DEFAULT 'system',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_order_events_order
+    ON order_events (order_id, created_at);
+
   CREATE TABLE IF NOT EXISTS discounts (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
@@ -257,6 +269,8 @@ if (!orderCols.includes('transaction_id')) db.exec('ALTER TABLE orders ADD COLUM
 if (!orderCols.includes('delivery_slot')) db.exec("ALTER TABLE orders ADD COLUMN delivery_slot TEXT DEFAULT 'Sáng (08:30 – 12:00)'")
 if (!orderCols.includes('gift_wrap')) db.exec('ALTER TABLE orders ADD COLUMN gift_wrap INTEGER NOT NULL DEFAULT 0')
 if (!orderCols.includes('payment_token')) db.exec('ALTER TABLE orders ADD COLUMN payment_token TEXT')
+if (!orderCols.includes('tracking_code')) db.exec('ALTER TABLE orders ADD COLUMN tracking_code TEXT')
+if (!orderCols.includes('shipping_carrier')) db.exec('ALTER TABLE orders ADD COLUMN shipping_carrier TEXT')
 
 const inqCols = db.prepare('PRAGMA table_info(contact_inquiries)').all().map((c) => c.name)
 if (!inqCols.includes('status')) db.exec("ALTER TABLE contact_inquiries ADD COLUMN status TEXT NOT NULL DEFAULT 'New'")
@@ -899,6 +913,62 @@ function syncV8VariantStocksAndTotalSpent() {
 
 syncV8VariantStocksAndTotalSpent()
 
+export function recordOrderEvent(orderId, { status, title, note = '', actor = 'system', createdAt = new Date().toISOString() }) {
+  const id = `evt-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
+  db.prepare(`
+    INSERT INTO order_events (id, order_id, status, title, note, actor, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, orderId, String(status || 'Pending'), String(title || '').slice(0, 200), String(note || '').slice(0, 500), String(actor || 'system').slice(0, 80), createdAt)
+  return id
+}
+
+function syncV9OrderEventsBackfill() {
+  const migrated = db.prepare("SELECT 1 FROM meta_migrations WHERE key = 'orders_v9_seed_initial_events'").get()
+  if (migrated) return
+
+  const statusTitleMap = {
+    Pending: 'Đơn hàng đang chờ xác nhận',
+    Processing: 'Atelier đang chuẩn bị đơn hàng',
+    Shipping: 'Đơn hàng đã bàn giao đơn vị vận chuyển',
+    Delivered: 'Đơn hàng đã giao thành công',
+    Cancelled: 'Đơn hàng đã bị huỷ',
+  }
+
+  db.exec('BEGIN')
+  try {
+    const orders = db.prepare('SELECT id, code, status, payment_method, created_at FROM orders').all()
+    for (const o of orders) {
+      const hasEvt = db.prepare('SELECT 1 FROM order_events WHERE order_id = ? LIMIT 1').get(o.id)
+      if (hasEvt) continue
+      recordOrderEvent(o.id, {
+        status: 'Pending',
+        title: `Tạo đơn hàng ${o.code}`,
+        note: `Phương thức thanh toán: ${o.payment_method}`,
+        actor: 'customer',
+        createdAt: o.created_at,
+      })
+      if (o.status !== 'Pending') {
+        recordOrderEvent(o.id, {
+          status: o.status,
+          title: statusTitleMap[o.status] || o.status,
+          note: '',
+          actor: 'system',
+          createdAt: o.created_at,
+        })
+      }
+    }
+    db.prepare("INSERT INTO meta_migrations (key, applied_at) VALUES ('orders_v9_seed_initial_events', ?)").run(
+      new Date().toISOString(),
+    )
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+syncV9OrderEventsBackfill()
+
 function buildSandboxQrSvg(orderCode, amount) {
   // Deterministic visual QR matrix SVG clearly labeled SANDBOX DEMO so no real money is ever sent to a stranger
   const seed = `${orderCode}:${amount}`
@@ -1052,6 +1122,17 @@ export function hydrateOrder(row) {
       price: i.price,
       quantity: i.quantity,
     }))
+  const events = db
+    .prepare('SELECT id, status, title, note, actor, created_at FROM order_events WHERE order_id = ? ORDER BY created_at ASC, rowid ASC')
+    .all(row.id)
+    .map((e) => ({
+      id: e.id,
+      status: e.status,
+      title: e.title,
+      note: e.note || '',
+      actor: e.actor || 'system',
+      createdAt: e.created_at,
+    }))
   const order = {
     id: row.id,
     code: row.code,
@@ -1063,6 +1144,8 @@ export function hydrateOrder(row) {
     paymentMethod: row.payment_method,
     paymentStatus: row.payment_status || 'COD',
     transactionId: row.transaction_id ?? undefined,
+    trackingCode: row.tracking_code ?? undefined,
+    shippingCarrier: row.shipping_carrier ?? undefined,
     deliverySlot: row.delivery_slot ?? undefined,
     giftWrap: Boolean(row.gift_wrap),
     subtotal: row.subtotal,
@@ -1073,6 +1156,7 @@ export function hydrateOrder(row) {
     status: row.status,
     createdAt: row.created_at,
     items,
+    events,
   }
   if (row.payment_method === 'BankTransfer' && order.paymentStatus === 'Unpaid' && row.status !== 'Cancelled') {
     order.vietQr = buildVietQr(order.code, order.total, order.createdAt)

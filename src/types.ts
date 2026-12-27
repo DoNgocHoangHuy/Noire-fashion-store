@@ -96,6 +96,15 @@ export interface VietQrInfo {
   isSandbox: boolean
 }
 
+export interface OrderEvent {
+  id: string
+  status: OrderStatus | string
+  title: string
+  note?: string
+  actor?: string
+  createdAt: string
+}
+
 export interface Order {
   id: string
   code: string
@@ -104,9 +113,11 @@ export interface Order {
   customerPhone: string
   address: string
   city: string
-  paymentMethod: 'COD' | 'BankTransfer' | 'Card'
+  paymentMethod: 'COD' | 'BankTransfer' | 'Card' | 'VNPay' | 'MoMo'
   paymentStatus: PaymentStatus
   transactionId?: string
+  trackingCode?: string
+  shippingCarrier?: string
   paymentToken?: string
   deliverySlot?: string
   giftWrap?: boolean
@@ -118,6 +129,7 @@ export interface Order {
   status: OrderStatus
   createdAt: string
   items: OrderItem[]
+  events?: OrderEvent[]
   vietQr?: VietQrInfo
 }
 

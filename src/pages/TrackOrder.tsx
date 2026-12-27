@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { PackageSearch } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
+import { OrderTimeline } from '../components/OrderTimeline'
 import type { Order } from '../types'
 
 const STATUS_LABEL: Record<Order['status'], string> = {
@@ -101,6 +102,13 @@ export function TrackOrder() {
               <span>Tổng cộng</span>
               <span className="num">{formatVnd(order.total)}</span>
             </div>
+
+            {((order.events && order.events.length > 0) || order.trackingCode) && (
+              <div style={{ paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+                <div className="eyebrow" style={{ color: 'var(--stone)', marginBottom: 10 }}>Lịch sử trạng thái &amp; vận đơn</div>
+                <OrderTimeline order={order} />
+              </div>
+            )}
           </div>
         )}
       </div>

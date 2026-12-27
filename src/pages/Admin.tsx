@@ -9,6 +9,7 @@ import {
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiRequest, formatVnd, uploadProductImage } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
+import { OrderTimeline } from '../components/OrderTimeline'
 import { useStore } from '../context/StoreContext'
 import type {
   AdminDashboardStats, CategorySlug, ContactInquiry, DiscountCode, EmailLogEntry, Order, OrderStatus, Product, UserProfile, UserRole,
@@ -64,6 +65,9 @@ export function Admin() {
   const [prodCatFilter, setProdCatFilter] = useState<string>('all')
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all')
   const [inspectOrder, setInspectOrder] = useState<Order | null>(null)
+  const [shipCarrierInput, setShipCarrierInput] = useState('')
+  const [trackingCodeInput, setTrackingCodeInput] = useState('')
+  const [savingShipping, setSavingShipping] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
   const [editingProd, setEditingProd] = useState<Product | null>(null)
@@ -348,6 +352,34 @@ export function Admin() {
       await loadAdminData()
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Không thể cập nhật thanh toán.', 'error')
+    }
+  }
+
+  function openOrderInspect(ord: Order) {
+    setInspectOrder(ord)
+    setShipCarrierInput(ord.shippingCarrier || 'Giao Hàng Nhanh (GHN)')
+    setTrackingCodeInput(ord.trackingCode || '')
+  }
+
+  async function handleSaveOrderShipping(e: FormEvent) {
+    e.preventDefault()
+    if (!inspectOrder) return
+    setSavingShipping(true)
+    try {
+      const updated = await apiRequest<Order>(`/api/admin/orders/${inspectOrder.id}/shipping`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          shippingCarrier: shipCarrierInput,
+          trackingCode: trackingCodeInput,
+        }),
+      })
+      setInspectOrder(updated)
+      notify('Đã lưu mã vận đơn và gửi thông báo cho khách hàng.', 'gold')
+      await loadAdminData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể lưu thông tin vận đơn.', 'error')
+    } finally {
+      setSavingShipping(false)
     }
   }
 
@@ -875,7 +907,7 @@ export function Admin() {
                               </select>
                             </td>
                             <td>
-                              <button type="button" className="adm-btn sm" onClick={() => setInspectOrder(o)}>
+                              <button type="button" className="adm-btn sm" onClick={() => openOrderInspect(o)}>
                                 <Eye size={14} strokeWidth={1.6} /> Xem
                               </button>
                             </td>
@@ -1323,6 +1355,55 @@ export function Admin() {
               <span>Tổng thanh toán</span>
               <span className="num">{formatVnd(inspectOrder.total)}</span>
             </div>
+
+            {inspectOrder.status !== 'Cancelled' && (
+              <form
+                onSubmit={(e) => void handleSaveOrderShipping(e)}
+                style={{
+                  marginTop: 16,
+                  padding: 14,
+                  borderRadius: 10,
+                  background: 'rgba(17,17,17,0.03)',
+                  border: '1px solid rgba(17,17,17,0.08)',
+                  display: 'grid',
+                  gap: 10,
+                }}
+              >
+                <strong style={{ fontSize: 13 }}>Đơn vị vận chuyển &amp; Mã vận đơn</strong>
+                <div className="form-2">
+                  <div className="adm-field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="adm-ship-carrier">Đơn vị giao nhận</label>
+                    <select id="adm-ship-carrier" value={shipCarrierInput} onChange={(e) => setShipCarrierInput(e.target.value)}>
+                      <option value="Giao Hàng Nhanh (GHN)">Giao Hàng Nhanh (GHN)</option>
+                      <option value="Giao Hàng Tiết Kiệm (GHTK)">Giao Hàng Tiết Kiệm (GHTK)</option>
+                      <option value="Viettel Post">Viettel Post</option>
+                      <option value="Giao nhanh nội thành Quảng Ngãi">Giao nhanh nội thành Quảng Ngãi</option>
+                    </select>
+                  </div>
+                  <div className="adm-field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="adm-track-code">Mã vận đơn</label>
+                    <input
+                      id="adm-track-code"
+                      value={trackingCodeInput}
+                      onChange={(e) => setTrackingCodeInput(e.target.value)}
+                      placeholder="VD: GHN-QN-889911"
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="submit" className="adm-btn sm primary" disabled={savingShipping}>
+                    {savingShipping ? 'Đang lưu…' : 'Lưu mã vận đơn'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {inspectOrder.events && inspectOrder.events.length > 0 && (
+              <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(17,17,17,0.08)' }}>
+                <div className="adm-muted" style={{ fontSize: 12, marginBottom: 10 }}>Lịch sử trạng thái đơn hàng</div>
+                <OrderTimeline order={inspectOrder} />
+              </div>
+            )}
 
             {inspectOrder.status !== 'Cancelled' && inspectOrder.paymentStatus !== 'Paid' && (
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>

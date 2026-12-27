@@ -819,4 +819,65 @@ describe('NOIRÉ Core Backend Suite (Group A + F1)', () => {
     const alerts2 = logs2.filter((l) => l.kind === 'restock_alert' && l.toEmail === 'waitlist.b6@example.com')
     assert.equal(alerts2.length, 1)
   })
+
+  it('C4: records chronological order timeline events and shipment tracking code', async () => {
+    const prod = (await api('/api/products/p-07')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 5 }),
+    })
+
+    const ordRes = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Nguyễn Minh Quân',
+        customerEmail: 'quan.c4@example.com',
+        customerPhone: '0909444555',
+        address: '10 Phan Đình Phùng',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'COD',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })
+    assert.equal(ordRes.status, 201)
+    assert.ok(Array.isArray(ordRes.body.events) && ordRes.body.events.length === 1)
+
+    // Admin adds carrier + tracking code
+    const shipRes = await api(`/api/admin/orders/${ordRes.body.id}/shipping`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ shippingCarrier: 'Giao Hàng Nhanh (GHN)', trackingCode: 'GHN-QN-889911', note: 'Đã đóng gói hộp cứng' }),
+    })
+    assert.equal(shipRes.status, 200)
+    assert.equal(shipRes.body.shippingCarrier, 'Giao Hàng Nhanh (GHN)')
+    assert.equal(shipRes.body.trackingCode, 'GHN-QN-889911')
+    assert.equal(shipRes.body.events.length, 2)
+
+    // Transition to Shipping & Delivered
+    await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Shipping' }),
+    })
+    const delivRes = await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Delivered' }),
+    })
+    assert.equal(delivRes.status, 200)
+    assert.equal(delivRes.body.events.length, 4)
+
+    // Guest lookup exposes trackingCode & full timeline events
+    const lookupRes = await api('/api/orders/lookup', {
+      method: 'POST',
+      body: JSON.stringify({ code: ordRes.body.code, contact: '0909444555' }),
+    })
+    assert.equal(lookupRes.status, 200)
+    assert.equal(lookupRes.body.trackingCode, 'GHN-QN-889911')
+    assert.equal(lookupRes.body.events.length, 4)
+  })
 })

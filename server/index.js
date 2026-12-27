@@ -18,6 +18,7 @@ import {
   hydrateProduct,
   normalizeVi,
   recalculateUserTotalSpent,
+  recordOrderEvent,
   replaceProductVariantStocks,
   sanitizeUser,
   syncProductTotalStock,
@@ -832,6 +833,12 @@ export function expireOverdueQrOrders(nowMs = Date.now()) {
         continue
       }
       const touched = rollbackOrderToCancelled(fresh)
+      recordOrderEvent(fresh.id, {
+        status: 'Cancelled',
+        title: 'Tự động huỷ đơn QR quá hạn',
+        note: `Quá thời hạn ${ttlMinutes} phút chưa thanh toán — đã hoàn lại tồn kho.`,
+        actor: 'system',
+      })
       db.exec('COMMIT')
       restockedProductIds.push(...touched)
       const cancelledRow = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
@@ -1041,6 +1048,18 @@ app.post('/api/orders', (req, res) => {
     if (discount) {
       db.prepare('UPDATE discounts SET used_count = used_count + 1 WHERE id = ?').run(discount.id)
     }
+    recordOrderEvent(orderId, {
+      status: initialStatus,
+      title: `Đặt hàng thành công (${orderCode})`,
+      note:
+        method === 'Card'
+          ? 'Đã thanh toán thẻ — đơn hàng chuyển sang bước chuẩn bị tại Atelier.'
+          : method === 'BankTransfer'
+            ? 'Đang chờ xác nhận chuyển khoản QR (giữ kho 15 phút).'
+            : 'Thanh toán khi nhận hàng (COD) — đang chờ xác nhận.',
+      actor: user ? user.email : 'guest',
+      createdAt,
+    })
     // Note (A4): users.total_spent is ONLY accumulated once an order transitions to 'Delivered'
 
     db.exec('COMMIT')
@@ -1101,6 +1120,12 @@ app.post('/api/orders/:id/verify-payment', (req, res) => {
     ? `BANK-CONFIRMED-${Date.now().toString().slice(-6)}`
     : `DEMO-QR-${Date.now().toString().slice(-6)}`
   db.prepare("UPDATE orders SET payment_status = 'Paid', status = 'Processing', transaction_id = ? WHERE id = ?").run(txnId, row.id)
+  recordOrderEvent(row.id, {
+    status: 'Processing',
+    title: 'Xác nhận thanh toán QR thành công',
+    note: `Mã giao dịch: ${txnId}. Atelier bắt đầu chuẩn bị đơn hàng.`,
+    actor: isAdmin ? req.user.email : 'payment',
+  })
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
   const hydrated = hydrateOrder(updated)
   void sendOrderStatusEmail(hydrated, 'Thanh toán đã được xác nhận. Atelier đang tiến hành chuẩn bị đơn hàng của bạn.')
@@ -1132,6 +1157,12 @@ app.post('/api/orders/:id/cancel-pending', (req, res) => {
   try {
     db.exec('BEGIN')
     const touched = rollbackOrderToCancelled(row)
+    recordOrderEvent(row.id, {
+      status: 'Cancelled',
+      title: 'Khách hàng tự huỷ đơn chờ thanh toán',
+      note: 'Toàn bộ sản phẩm đã được hoàn lại kho.',
+      actor: user ? user.email : 'customer',
+    })
     db.exec('COMMIT')
     notifyRestockSubscribers(touched)
     const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
@@ -1517,6 +1548,32 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
         recalculateUserTotalSpent(existing.user_id)
       }
     }
+    const trackingCodeInput = req.body?.trackingCode !== undefined ? String(req.body.trackingCode || '').trim().slice(0, 80) : null
+    const shippingCarrierInput = req.body?.shippingCarrier !== undefined ? String(req.body.shippingCarrier || '').trim().slice(0, 80) : null
+    if (trackingCodeInput !== null || shippingCarrierInput !== null) {
+      db.prepare('UPDATE orders SET tracking_code = COALESCE(?, tracking_code), shipping_carrier = COALESCE(?, shipping_carrier) WHERE id = ?').run(
+        trackingCodeInput,
+        shippingCarrierInput,
+        existing.id,
+      )
+    }
+    const statusTitles = {
+      Pending: 'Chuyển về Chờ xác nhận',
+      Processing: 'Atelier đang chuẩn bị & đóng gói',
+      Shipping: 'Đã bàn giao cho đơn vị vận chuyển',
+      Delivered: 'Giao hàng thành công',
+      Cancelled: 'Quản trị viên đã huỷ đơn & hoàn kho',
+    }
+    if (nextStatus !== existing.status) {
+      const noteText = String(req.body?.note || '').trim()
+        || (trackingCodeInput ? `Mã vận đơn: ${trackingCodeInput}${shippingCarrierInput ? ` (${shippingCarrierInput})` : ''}` : '')
+      recordOrderEvent(existing.id, {
+        status: nextStatus,
+        title: statusTitles[nextStatus] || nextStatus,
+        note: noteText,
+        actor: req.user.email,
+      })
+    }
     db.exec('COMMIT')
     if (restockedIds.length > 0) notifyRestockSubscribers(restockedIds)
     const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(existing.id)
@@ -1553,6 +1610,14 @@ app.patch('/api/admin/orders/:id/payment-status', requireAdmin, (req, res) => {
     nextOrderStatus,
     existing.id,
   )
+  if (nextPay !== existing.payment_status) {
+    recordOrderEvent(existing.id, {
+      status: nextOrderStatus,
+      title: nextPay === 'Paid' ? 'Xác nhận thanh toán thành công' : nextPay === 'Refunded' ? 'Đã hoàn tiền đơn hàng' : `Cập nhật thanh toán: ${nextPay}`,
+      note: txnId ? `Mã giao dịch: ${txnId}` : '',
+      actor: req.user.email,
+    })
+  }
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(existing.id)
   const hydrated = hydrateOrder(updated)
   if (nextPay !== existing.payment_status) {
@@ -1563,6 +1628,44 @@ app.patch('/api/admin/orders/:id/payment-status', requireAdmin, (req, res) => {
         : nextPay === 'Refunded'
           ? 'Cửa hàng đã cập nhật trạng thái hoàn tiền cho đơn hàng của bạn.'
           : '',
+    )
+  }
+  res.json(hydrated)
+})
+
+// Admin shipping & tracking code update (C4)
+app.patch('/api/admin/orders/:id/shipping', requireAdmin, (req, res) => {
+  const existing = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
+
+  const shippingCarrier = String(req.body?.shippingCarrier || '').trim().slice(0, 80)
+  const trackingCode = String(req.body?.trackingCode || '').trim().slice(0, 80)
+  const note = String(req.body?.note || '').trim().slice(0, 400)
+  if (!trackingCode && !shippingCarrier) {
+    return res.status(400).json({ error: 'Vui lòng nhập đơn vị vận chuyển hoặc mã vận đơn.' })
+  }
+
+  db.prepare('UPDATE orders SET shipping_carrier = ?, tracking_code = ? WHERE id = ?').run(
+    shippingCarrier || existing.shipping_carrier || null,
+    trackingCode || existing.tracking_code || null,
+    existing.id,
+  )
+  recordOrderEvent(existing.id, {
+    status: existing.status,
+    title: 'Cập nhật thông tin vận chuyển',
+    note: [
+      shippingCarrier ? `Đơn vị: ${shippingCarrier}` : null,
+      trackingCode ? `Mã vận đơn: ${trackingCode}` : null,
+      note || null,
+    ].filter(Boolean).join(' · '),
+    actor: req.user.email,
+  })
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(existing.id)
+  const hydrated = hydrateOrder(updated)
+  if (trackingCode && trackingCode !== existing.tracking_code) {
+    void sendOrderStatusEmail(
+      hydrated,
+      `Đơn vị vận chuyển: ${shippingCarrier || 'Đối tác giao nhận NOIRÉ'} · Mã vận đơn: ${trackingCode}.`,
     )
   }
   res.json(hydrated)

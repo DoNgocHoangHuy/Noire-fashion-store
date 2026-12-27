@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, MouseEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ArrowLeft, ArrowRight, Eye, EyeOff, LogOut, Package, PackageSearch, QrCode, Shield, User, XCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, Eye, EyeOff, LogOut, Package, PackageSearch, QrCode, Shield, User, XCircle } from 'lucide-react'
 import { formatVnd } from '../api'
+import { OrderTimeline } from '../components/OrderTimeline'
 import { useStore } from '../context/StoreContext'
 import { VN_PROVINCES } from '../data/vnProvinces'
 
@@ -111,6 +112,7 @@ export function Account() {
   const [savingProfile, setSavingProfile] = useState(false)
   const [profileError, setProfileError] = useState('')
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null)
+  const [expandedTimelineId, setExpandedTimelineId] = useState<string | null>(null)
 
   useEffect(() => {
     if (currentUser) {
@@ -735,6 +737,42 @@ export function Account() {
                           <span className="num">{formatVnd(ord.total)}</span>
                         </div>
                       </div>
+
+                      {(ord.trackingCode || (ord.events && ord.events.length > 0)) && (
+                        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedTimelineId(expandedTimelineId === ord.id ? null : ord.id)}
+                            style={{
+                              border: 0,
+                              background: 'transparent',
+                              padding: 0,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              fontSize: 12.5,
+                              fontWeight: 500,
+                              color: 'var(--champagne-dark)',
+                            }}
+                          >
+                            <ChevronDown
+                              size={14}
+                              style={{ transform: expandedTimelineId === ord.id ? 'rotate(180deg)' : 'none', transition: 'transform 160ms' }}
+                            />
+                            {expandedTimelineId === ord.id
+                              ? 'Ẩn lịch sử trạng thái'
+                              : ord.trackingCode
+                                ? `Theo dõi vận đơn (${ord.trackingCode})`
+                                : `Xem lịch sử trạng thái (${ord.events?.length ?? 0} mốc)`}
+                          </button>
+                          {expandedTimelineId === ord.id && (
+                            <div style={{ marginTop: 12 }}>
+                              <OrderTimeline order={ord} />
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {(canResumeQr || ord.status === 'Pending') && (
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
