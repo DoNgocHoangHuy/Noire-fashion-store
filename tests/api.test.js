@@ -648,4 +648,113 @@ describe('NOIRÉ Core Backend Suite (Group A + F1)', () => {
     })
     assert.equal(delRes.status, 200)
   })
+
+  it('B1: allows product reviews with real photos ONLY for verified Delivered buyers', async () => {
+    const prod = (await api('/api/products/p-04')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 5 }),
+    })
+
+    // 1. Unauthenticated caller cannot submit review
+    const unauth = await api(`/api/products/${prod.id}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify({ rating: 5, comment: 'Rất đẹp và vừa vặn.' }),
+    })
+    assert.equal(unauth.status, 401)
+
+    // 2. Register a customer who hasn't bought p-04 yet
+    const reg = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: 'Khách Đánh Giá Thực',
+        email: 'reviewer.b1@example.com',
+        phone: '0918222333',
+        password: 'Password123',
+      }),
+    })
+    assert.equal(reg.status, 201)
+    const buyerToken = reg.body.token
+
+    const notBought = await api(`/api/products/${prod.id}/reviews`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyerToken}` },
+      body: JSON.stringify({ rating: 5, comment: 'Chưa mua nhưng muốn đánh giá thử.' }),
+    })
+    assert.equal(notBought.status, 403)
+
+    // 3. Place order (Pending) -> still cannot review until Delivered
+    const ordRes = await api('/api/orders', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyerToken}` },
+      body: JSON.stringify({
+        customerName: 'Khách Đánh Giá Thực',
+        customerEmail: 'reviewer.b1@example.com',
+        customerPhone: '0918222333',
+        address: '80 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'COD',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })
+    assert.equal(ordRes.status, 201)
+
+    const stillPending = await api(`/api/products/${prod.id}/reviews`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyerToken}` },
+      body: JSON.stringify({ rating: 5, comment: 'Đơn đang chờ xác nhận.' }),
+    })
+    assert.equal(stillPending.status, 403)
+
+    // 4. Mark Delivered -> buyer can now review, external photo URLs rejected, local /uploads/ photo accepted
+    await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Delivered' }),
+    })
+
+    const canCheck = await api(`/api/products/${prod.id}/reviews`, {
+      headers: { Authorization: `Bearer ${buyerToken}` },
+    })
+    assert.equal(canCheck.body.canReview, true)
+
+    const badPhoto = await api(`/api/products/${prod.id}/reviews`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyerToken}` },
+      body: JSON.stringify({ rating: 5, comment: 'Vải mịn, phom đẹp.', photos: ['https://evil.example/a.jpg'] }),
+    })
+    assert.equal(badPhoto.status, 400)
+
+    const createdRev = await api(`/api/products/${prod.id}/reviews`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyerToken}` },
+      body: JSON.stringify({
+        rating: 5,
+        comment: 'Vải cotton Pima rất mát và đứng phom vai chuẩn.',
+        photos: ['/uploads/noire-test-review.jpg'],
+      }),
+    })
+    assert.equal(createdRev.status, 201)
+    assert.equal(createdRev.body.summary.average, 5)
+    assert.equal(createdRev.body.summary.count, 1)
+    assert.deepEqual(createdRev.body.review.photos, ['/uploads/noire-test-review.jpg'])
+
+    // 5. Updating review updates product ratingAvg cleanly without creating duplicate
+    const updRev = await api(`/api/products/${prod.id}/reviews`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyerToken}` },
+      body: JSON.stringify({ rating: 4, comment: 'Phom ổn, mặc rất dễ chịu.' }),
+    })
+    assert.equal(updRev.status, 200)
+    assert.equal(updRev.body.summary.average, 4)
+    assert.equal(updRev.body.summary.count, 1)
+
+    const prodAfter = (await api(`/api/products/${prod.id}`)).body
+    assert.equal(prodAfter.ratingAvg, 4)
+    assert.equal(prodAfter.reviewCount, 1)
+  })
 })

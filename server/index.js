@@ -436,6 +436,157 @@ app.get('/api/products/:slug', (req, res) => {
   res.json(hydrateProduct(row))
 })
 
+// ---------- Product Reviews (Verified Delivered Buyers Only) ----------
+function findVerifiedPurchase(userId, productId) {
+  if (!userId || !productId) return null
+  return db.prepare(`
+    SELECT o.id AS order_id, oi.color, oi.size
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.id
+    WHERE o.user_id = ? AND oi.product_id = ? AND o.status = 'Delivered'
+    ORDER BY o.created_at DESC
+    LIMIT 1
+  `).get(userId, productId) || null
+}
+
+function buildReviewSummary(productId) {
+  const rows = db.prepare('SELECT rating FROM product_reviews WHERE product_id = ?').all(productId)
+  const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }
+  let sum = 0
+  for (const r of rows) {
+    const score = Number(r.rating)
+    if (score >= 1 && score <= 5) {
+      distribution[score] += 1
+      sum += score
+    }
+  }
+  const count = rows.length
+  const average = count > 0 ? Math.round((sum / count) * 10) / 10 : 0
+  return { average, count, distribution }
+}
+
+function hydrateReview(row, currentUserId = null) {
+  let photos = []
+  try { photos = JSON.parse(row.photos_json || '[]') } catch { photos = [] }
+  return {
+    id: row.id,
+    productId: row.product_id,
+    authorName: row.author_name,
+    rating: Number(row.rating),
+    comment: row.comment,
+    purchasedVariant: row.purchased_variant || '',
+    photos: Array.isArray(photos) ? photos : [],
+    verifiedPurchase: true,
+    isMine: Boolean(currentUserId && row.user_id === currentUserId),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+app.post('/api/reviews/upload', requireAuth, (req, res, next) => {
+  const limit = hitRateLimit('review-upload:user', req.user.id, 15, AUTH_WINDOW_MS)
+  if (limit.blocked) {
+    return res.status(429).json({ error: 'Bạn đã tải quá nhiều ảnh đánh giá. Vui lòng thử lại sau 15 phút.' })
+  }
+  upload.single('image')(req, res, (err) => {
+    if (err) return next(err)
+    if (!req.file) return res.status(400).json({ error: 'Không có tệp ảnh được tải lên.' })
+    res.status(201).json({ url: `/uploads/${req.file.filename}` })
+  })
+})
+
+app.get('/api/products/:id/reviews', (req, res) => {
+  const pRow = db.prepare('SELECT id FROM products WHERE id = ? OR slug = ?').get(req.params.id, req.params.id)
+  if (!pRow) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' })
+
+  const user = getAuthUser(req)
+  const purchase = user ? findVerifiedPurchase(user.id, pRow.id) : null
+  const rows = db
+    .prepare('SELECT * FROM product_reviews WHERE product_id = ? ORDER BY updated_at DESC')
+    .all(pRow.id)
+
+  const reviews = rows.map((r) => hydrateReview(r, user?.id))
+  const myReview = reviews.find((r) => r.isMine) ?? null
+
+  res.json({
+    summary: buildReviewSummary(pRow.id),
+    canReview: Boolean(purchase),
+    purchasedVariant: purchase ? `${purchase.color} · Cỡ ${purchase.size}` : null,
+    myReview,
+    reviews,
+  })
+})
+
+app.post('/api/products/:id/reviews', requireAuth, (req, res) => {
+  const pRow = db.prepare('SELECT id FROM products WHERE id = ? OR slug = ?').get(req.params.id, req.params.id)
+  if (!pRow) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' })
+
+  const purchase = findVerifiedPurchase(req.user.id, pRow.id)
+  if (!purchase) {
+    return res.status(403).json({
+      error: 'Chỉ khách hàng đã mua và nhận thành công sản phẩm này mới có thể viết đánh giá.',
+    })
+  }
+
+  const rating = Math.trunc(Number(req.body?.rating))
+  const comment = String(req.body?.comment || '').trim()
+  const rawPhotos = Array.isArray(req.body?.photos) ? req.body.photos : []
+
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return res.status(400).json({ error: 'Điểm đánh giá phải từ 1 đến 5 sao.' })
+  }
+  if (comment.length < 5 || comment.length > 1200) {
+    return res.status(400).json({ error: 'Nội dung đánh giá cần từ 5 đến 1.200 ký tự.' })
+  }
+  if (rawPhotos.length > 3) {
+    return res.status(400).json({ error: 'Mỗi đánh giá chỉ đính kèm tối đa 3 ảnh thực tế.' })
+  }
+
+  const photos = []
+  for (const rawUrl of rawPhotos) {
+    const clean = String(rawUrl || '').trim()
+    if (!clean) continue
+    if (!/^\/uploads\/[a-zA-Z0-9._-]+$/.test(clean)) {
+      return res.status(400).json({ error: 'Đường dẫn ảnh đánh giá không hợp lệ. Vui lòng tải ảnh trực tiếp từ thiết bị.' })
+    }
+    photos.push(clean)
+  }
+
+  const now = new Date().toISOString()
+  const variantLabel = `${purchase.color} · Cỡ ${purchase.size}`
+  const existing = db
+    .prepare('SELECT id FROM product_reviews WHERE product_id = ? AND user_id = ?')
+    .get(pRow.id, req.user.id)
+
+  let reviewId = existing?.id
+  if (existing) {
+    db.prepare(`
+      UPDATE product_reviews
+      SET author_name = ?, rating = ?, comment = ?, purchased_variant = ?, photos_json = ?, updated_at = ?
+      WHERE id = ?
+    `).run(req.user.full_name, rating, comment, variantLabel, JSON.stringify(photos), now, existing.id)
+  } else {
+    reviewId = `rev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
+    db.prepare(`
+      INSERT INTO product_reviews (id, product_id, user_id, order_id, author_name, rating, comment, purchased_variant, photos_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(reviewId, pRow.id, req.user.id, purchase.order_id, req.user.full_name, rating, comment, variantLabel, JSON.stringify(photos), now, now)
+  }
+
+  const saved = db.prepare('SELECT * FROM product_reviews WHERE id = ?').get(reviewId)
+  res.status(existing ? 200 : 201).json({
+    review: hydrateReview(saved, req.user.id),
+    summary: buildReviewSummary(pRow.id),
+  })
+})
+
+app.delete('/api/admin/reviews/:id', requireAdmin, (req, res) => {
+  const existing = db.prepare('SELECT id FROM product_reviews WHERE id = ?').get(req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy đánh giá.' })
+  db.prepare('DELETE FROM product_reviews WHERE id = ?').run(req.params.id)
+  res.json({ ok: true })
+})
+
 // ---------- Wishlist ----------
 app.get('/api/wishlist', requireAuth, (req, res) => {
   const rows = db

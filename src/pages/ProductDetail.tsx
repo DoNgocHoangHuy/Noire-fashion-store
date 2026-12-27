@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ChevronDown, Heart, Minus, Plus, Ruler, ShieldCheck, ShoppingBag, Truck, X, ZoomIn } from 'lucide-react'
+import { ChevronDown, Heart, Minus, Plus, Ruler, ShieldCheck, ShoppingBag, Star, Truck, X, ZoomIn } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
+import { ProductReviews } from '../components/ProductReviews'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
 import { getColorTotalStock, getProductVariantStock, pickFirstInStockSize } from '../utils/inventory'
@@ -220,6 +221,16 @@ export function ProductDetail() {
               <span className="eyebrow">{product.categoryLabel} · {product.sku}</span>
               <h1 className="detail-title" style={{ marginTop: 6 }}>{product.name}</h1>
               <div className="muted" style={{ fontSize: 14, marginTop: 4 }}>{product.subtitle}</div>
+              {(product.reviewCount ?? 0) > 0 && (
+                <a
+                  href="#product-reviews"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 13, color: 'var(--charcoal)' }}
+                >
+                  <Star size={14} fill="#B49A70" color="#B49A70" />
+                  <strong className="num">{(product.ratingAvg ?? 0).toFixed(1)}</strong>
+                  <span className="muted">({product.reviewCount} đánh giá đã mua)</span>
+                </a>
+              )}
             </div>
 
             <div className="num" style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
@@ -404,6 +415,14 @@ export function ProductDetail() {
             </div>
           </div>
         </div>
+
+        <ProductReviews
+          productId={product.id}
+          productSlug={product.slug}
+          onSummaryChange={(avg, count) => {
+            setProduct((prev) => (prev && (prev.ratingAvg !== avg || prev.reviewCount !== count) ? { ...prev, ratingAvg: avg, reviewCount: count } : prev))
+          }}
+        />
 
         <section style={{ marginTop: 84 }}>
           <div className="section-head">

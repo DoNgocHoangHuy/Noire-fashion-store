@@ -32,6 +32,34 @@ export interface Product {
   isNew?: boolean
   bestSeller?: boolean
   soldCount: number
+  ratingAvg?: number
+  reviewCount?: number
+}
+
+export interface ProductReview {
+  id: string
+  productId: string
+  authorName: string
+  rating: number
+  comment: string
+  purchasedVariant: string
+  photos: string[]
+  verifiedPurchase: boolean
+  isMine: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductReviewsResponse {
+  summary: {
+    average: number
+    count: number
+    distribution: Record<number, number>
+  }
+  canReview: boolean
+  purchasedVariant: string | null
+  myReview: ProductReview | null
+  reviews: ProductReview[]
 }
 
 export interface CartItem {

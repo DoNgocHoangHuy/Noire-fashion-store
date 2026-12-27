@@ -141,6 +141,21 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS product_reviews (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    author_name TEXT NOT NULL,
+    rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL,
+    purchased_variant TEXT DEFAULT '',
+    photos_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(product_id, user_id)
+  );
+
   CREATE TABLE IF NOT EXISTS discounts (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
@@ -962,6 +977,11 @@ export function hydrateProduct(row) {
     })
 
   const images = Array.from(new Set(variants.flatMap((v) => v.gallery).filter(Boolean)))
+  const revAgg = db
+    .prepare('SELECT COUNT(*) AS cnt, COALESCE(AVG(rating), 0) AS avg_rating FROM product_reviews WHERE product_id = ?')
+    .get(row.id)
+  const reviewCount = Number(revAgg?.cnt || 0)
+  const ratingAvg = reviewCount > 0 ? Math.round(Number(revAgg.avg_rating) * 10) / 10 : 0
 
   return {
     id: row.id,
@@ -985,6 +1005,8 @@ export function hydrateProduct(row) {
     isNew: Boolean(row.is_new),
     bestSeller: Boolean(row.best_seller),
     soldCount: row.sold_count,
+    ratingAvg,
+    reviewCount,
   }
 }
 
