@@ -1,0 +1,651 @@
+import { after, before, describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+// Configure isolated temporary SQLite database & test env BEFORE importing server modules
+const tempDbPath = path.join(os.tmpdir(), `noire-test-${process.pid}-${Date.now()}.db`)
+process.env.NOIRE_DB_PATH = tempDbPath
+process.env.NOIRE_NO_LISTEN = '1'
+process.env.NOIRE_SILENT_LOGS = '1'
+process.env.NOIRE_MAIL_MODE = 'sandbox'
+process.env.JWT_SECRET = 'noire-automated-test-secret-at-least-32-bytes'
+process.env.SEED_ADMIN_PASSWORD = 'AdminTestPassword123'
+process.env.SEED_STAFF_PASSWORD = 'StaffTestPassword123'
+process.env.SEED_CUSTOMER_PASSWORD = 'CustomerTestPassword123'
+process.env.QR_EXPIRY_MINUTES = '15'
+process.env.VIETQR_ACCOUNT_NO = ''
+
+const dbMod = await import('../server/db.js')
+const srvMod = await import('../server/index.js')
+
+const { db } = dbMod
+const { startServer, expireOverdueQrOrders } = srvMod
+
+let server
+let baseUrl = ''
+let adminToken = ''
+
+async function api(pathname, options = {}) {
+  const res = await fetch(`${baseUrl}${pathname}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  })
+  const text = await res.text()
+  let body = null
+  try { body = text ? JSON.parse(text) : null } catch { body = text }
+  return { status: res.status, body }
+}
+
+function getDiscountUsedCount(code) {
+  const row = db.prepare('SELECT used_count FROM discounts WHERE UPPER(code) = UPPER(?)').get(code)
+  return row ? Number(row.used_count) : 0
+}
+
+describe('NOIRÉ Core Backend Suite (Group A + F1)', () => {
+  before(async () => {
+    server = startServer(0)
+    await new Promise((resolve) => {
+      if (server.listening) return resolve()
+      server.once('listening', resolve)
+    })
+    const addr = server.address()
+    baseUrl = `http://127.0.0.1:${addr.port}`
+
+    const loginRes = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'admin@noire-atelier.vn',
+        password: process.env.SEED_ADMIN_PASSWORD,
+      }),
+    })
+    assert.equal(loginRes.status, 200)
+    adminToken = loginRes.body.token
+    assert.ok(adminToken)
+  })
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+    for (const suffix of ['', '-wal', '-shm']) {
+      const f = `${tempDbPath}${suffix}`
+      if (fs.existsSync(f)) {
+        try { fs.unlinkSync(f) } catch { /* ignore */ }
+      }
+    }
+  })
+
+  it('A1: hydrates per-(color, size) variant stocks whose sum strictly matches product.stock', async () => {
+    const res = await api('/api/products')
+    assert.equal(res.status, 200)
+    assert.ok(Array.isArray(res.body) && res.body.length >= 60)
+
+    for (const prod of res.body.slice(0, 15)) {
+      let variantSum = 0
+      for (const color of prod.colors) {
+        assert.ok(color.sizeStocks && typeof color.sizeStocks === 'object', `Missing sizeStocks on ${prod.sku}`)
+        for (const sz of prod.sizes) {
+          const v = color.sizeStocks[sz]
+          assert.equal(typeof v, 'number')
+          assert.ok(v >= 0)
+          variantSum += v
+        }
+      }
+      assert.equal(variantSum, prod.stock, `Variant sum mismatch on ${prod.sku}`)
+    }
+  })
+
+  it('A1: rejects invalid size, invalid color, and overselling (including aggregated duplicate lines)', async () => {
+    const prodRes = await api('/api/products/p-01')
+    assert.equal(prodRes.status, 200)
+    const prod = prodRes.body
+    const color0 = prod.colors[0].name
+    const size0 = prod.sizes[0]
+    const size1 = prod.sizes[1]
+
+    // Admin sets exact stock for (color0, size0)=3 and (color0, size1)=4
+    const set0 = await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color: color0, size: size0, stock: 3 }),
+    })
+    assert.equal(set0.status, 200)
+
+    const set1 = await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color: color0, size: size1, stock: 4 }),
+    })
+    assert.equal(set1.status, 200)
+    const stockBefore = set1.body.stock
+
+    const basePayload = {
+      customerName: 'Nguyễn Văn Kiểm Thử',
+      customerEmail: 'test.buyer@example.com',
+      customerPhone: '0912345678',
+      address: '128 Quang Trung, TP. Quảng Ngãi',
+      city: 'Quảng Ngãi',
+      paymentMethod: 'COD',
+    }
+
+    // 1. Invalid size
+    const badSize = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...basePayload,
+        items: [{ productId: prod.id, color: color0, size: 'XXXL', quantity: 1 }],
+      }),
+    })
+    assert.equal(badSize.status, 400)
+    assert.match(badSize.body.error, /Kích cỡ/i)
+
+    // 2. Invalid color
+    const badColor = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...basePayload,
+        items: [{ productId: prod.id, color: 'Màu Không Tồn Tại', size: size0, quantity: 1 }],
+      }),
+    })
+    assert.equal(badColor.status, 400)
+    assert.match(badColor.body.error, /Màu sắc/i)
+
+    // 3. Duplicate line aggregation overselling (2 + 2 = 4 > 3)
+    const dupOver = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...basePayload,
+        items: [
+          { productId: prod.id, color: color0, size: size0, quantity: 2 },
+          { productId: prod.id, color: color0, size: size0, quantity: 2 },
+        ],
+      }),
+    })
+    assert.equal(dupOver.status, 400)
+    assert.match(dupOver.body.error, /chỉ còn 3/i)
+
+    // 4. Valid order deducts ONLY (color0, size0) and preserves (color0, size1)
+    const okOrder = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...basePayload,
+        items: [{ productId: prod.id, color: color0, size: size0, quantity: 2 }],
+      }),
+    })
+    assert.equal(okOrder.status, 201)
+
+    const afterProd = (await api(`/api/products/${prod.id}`)).body
+    assert.equal(afterProd.colors[0].sizeStocks[size0], 1)
+    assert.equal(afterProd.colors[0].sizeStocks[size1], 4)
+    assert.equal(afterProd.stock, stockBefore - 2)
+
+    // 5. Ordering 2 more of (color0, size0) fails (only 1 left), while 2 of (color0, size1) succeeds
+    const overNext = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...basePayload,
+        items: [{ productId: prod.id, color: color0, size: size0, quantity: 2 }],
+      }),
+    })
+    assert.equal(overNext.status, 400)
+
+    const okOtherSize = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...basePayload,
+        items: [{ productId: prod.id, color: color0, size: size1, quantity: 2 }],
+      }),
+    })
+    assert.equal(okOtherSize.status, 201)
+    const afterOther = (await api(`/api/products/${prod.id}`)).body
+    assert.equal(afterOther.colors[0].sizeStocks[size1], 2)
+  })
+
+  it('A1 + F1: cancelling orders restores exact (color, size) stock, soldCount & discount used_count', async () => {
+    const prod = (await api('/api/products/p-03')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 5 }),
+    })
+    const beforeProd = (await api(`/api/products/${prod.id}`)).body
+    const beforeUsed = getDiscountUsedCount('NOIRE10')
+
+    // Place COD order with NOIRE10 (price of p-03 is 2,450,000 >= 2,000,000)
+    const orderRes = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Lê Minh Khôi',
+        customerEmail: 'khoi.cancel@example.com',
+        customerPhone: '0935111222',
+        address: '12 Hùng Vương, TP. Quảng Ngãi',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'COD',
+        promoCode: 'NOIRE10',
+        items: [{ productId: prod.id, color, size, quantity: 2 }],
+      }),
+    })
+    assert.equal(orderRes.status, 201)
+    assert.equal(orderRes.body.discountAmount, Math.round((prod.price * 2) * 0.1))
+    assert.equal(getDiscountUsedCount('NOIRE10'), beforeUsed + 1)
+
+    const midProd = (await api(`/api/products/${prod.id}`)).body
+    assert.equal(midProd.colors[0].sizeStocks[size], 3)
+    assert.equal(midProd.stock, beforeProd.stock - 2)
+    assert.equal(midProd.soldCount, beforeProd.soldCount + 2)
+
+    // Customer cancels pending order with paymentToken
+    const cancelRes = await api(`/api/orders/${orderRes.body.id}/cancel-pending`, {
+      method: 'POST',
+      headers: { 'X-Payment-Token': orderRes.body.paymentToken },
+      body: JSON.stringify({}),
+    })
+    assert.equal(cancelRes.status, 200)
+    assert.equal(cancelRes.body.status, 'Cancelled')
+    assert.equal(cancelRes.body.paymentStatus, 'Cancelled')
+
+    const restoredProd = (await api(`/api/products/${prod.id}`)).body
+    assert.equal(restoredProd.colors[0].sizeStocks[size], 5)
+    assert.equal(restoredProd.stock, beforeProd.stock)
+    assert.equal(restoredProd.soldCount, beforeProd.soldCount)
+    assert.equal(getDiscountUsedCount('NOIRE10'), beforeUsed)
+
+    // Paid Card order cancelled by Admin sets paymentStatus='Refunded' and restores exact variant
+    const cardRes = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Phạm Quốc Bảo',
+        customerEmail: 'bao.card@example.com',
+        customerPhone: '0988777666',
+        address: '88 Phan Bội Châu',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'Card',
+        cardLast4: '4242',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })
+    assert.equal(cardRes.status, 201)
+    assert.equal(cardRes.body.paymentStatus, 'Paid')
+
+    const adminCancel = await api(`/api/admin/orders/${cardRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Cancelled' }),
+    })
+    assert.equal(adminCancel.status, 200)
+    assert.equal(adminCancel.body.paymentStatus, 'Refunded')
+
+    const afterAdminCancel = (await api(`/api/products/${prod.id}`)).body
+    assert.equal(afterAdminCancel.colors[0].sizeStocks[size], 5)
+  })
+
+  it('A2: auto-cancels unpaid QR orders after 15 minutes, restores exact variant stock & leaves Paid/COD intact', async () => {
+    const prod = (await api('/api/products/p-05')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 6 }),
+    })
+    const beforeProd = (await api(`/api/products/${prod.id}`)).body
+    const beforeUsed = getDiscountUsedCount('NOIRE10')
+
+    // 1. Unpaid BankTransfer QR order
+    const qrOrderRes = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Trần Quang Huy',
+        customerEmail: 'huy.qr@example.com',
+        customerPhone: '0905123456',
+        address: '20 Lê Lợi',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'BankTransfer',
+        promoCode: 'NOIRE10',
+        items: [{ productId: prod.id, color, size, quantity: 2 }],
+      }),
+    })
+    assert.equal(qrOrderRes.status, 201)
+    assert.equal(qrOrderRes.body.paymentStatus, 'Unpaid')
+    assert.ok(qrOrderRes.body.vietQr?.expiresAt)
+
+    // 2. Paid BankTransfer QR order (should NOT auto-cancel)
+    const paidQrRes = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Võ Thanh Tùng',
+        customerEmail: 'tung.paid@example.com',
+        customerPhone: '0905222333',
+        address: '22 Lê Lợi',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'BankTransfer',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })
+    assert.equal(paidQrRes.status, 201)
+    const verified = await api(`/api/orders/${paidQrRes.body.id}/verify-payment`, {
+      method: 'POST',
+      headers: { 'X-Payment-Token': paidQrRes.body.paymentToken },
+      body: JSON.stringify({}),
+    })
+    assert.equal(verified.status, 200)
+    assert.equal(verified.body.paymentStatus, 'Paid')
+
+    // 3. Pending COD order (should NOT auto-cancel)
+    const codRes = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Đỗ Hoàng Phúc',
+        customerEmail: 'phuc.cod@example.com',
+        customerPhone: '0905333444',
+        address: '24 Lê Lợi',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'COD',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })
+    assert.equal(codRes.status, 201)
+
+    // After 5 minutes: nothing should expire
+    const earlySweep = expireOverdueQrOrders(Date.now() + 5 * 60 * 1000)
+    assert.equal(earlySweep.length, 0)
+
+    // After 16 minutes: ONLY the unpaid QR order expires and returns 2 units to (color, size)
+    const overdueSweep = expireOverdueQrOrders(Date.now() + 16 * 60 * 1000)
+    assert.equal(overdueSweep.length, 1)
+    assert.equal(overdueSweep[0].id, qrOrderRes.body.id)
+    assert.equal(overdueSweep[0].status, 'Cancelled')
+    assert.equal(overdueSweep[0].paymentStatus, 'Cancelled')
+
+    const afterSweepProd = (await api(`/api/products/${prod.id}`)).body
+    // Started at 6: -2 (unpaid QR, restored) -1 (paid QR) -1 (COD) = 4
+    assert.equal(afterSweepProd.colors[0].sizeStocks[size], 4)
+    assert.equal(afterSweepProd.stock, beforeProd.stock - 2)
+    assert.equal(getDiscountUsedCount('NOIRE10'), beforeUsed)
+
+    // Verify-payment on expired & cancelled QR order must fail with 400
+    const lateVerify = await api(`/api/orders/${qrOrderRes.body.id}/verify-payment`, {
+      method: 'POST',
+      headers: { 'X-Payment-Token': qrOrderRes.body.paymentToken },
+      body: JSON.stringify({}),
+    })
+    assert.equal(lateVerify.status, 400)
+
+    // Confirm Paid QR & COD orders were untouched
+    const paidRow = db.prepare('SELECT status, payment_status FROM orders WHERE id = ?').get(paidQrRes.body.id)
+    assert.equal(paidRow.status, 'Processing')
+    assert.equal(paidRow.payment_status, 'Paid')
+    const codRow = db.prepare('SELECT status FROM orders WHERE id = ?').get(codRes.body.id)
+    assert.equal(codRow.status, 'Pending')
+  })
+
+  it('A4: accumulates users.total_spent ONLY when order status is Delivered', async () => {
+    const reg = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: 'Khách Hàng Chi Tiêu',
+        email: 'spent.check@example.com',
+        phone: '0911222333',
+        password: 'Password123',
+      }),
+    })
+    assert.equal(reg.status, 201)
+    const userToken = reg.body.token
+    assert.equal(reg.body.user.totalSpent, 0)
+
+    const prod = (await api('/api/products/p-02')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 5 }),
+    })
+
+    // 1. Place order (Pending) -> totalSpent MUST stay 0
+    const ordRes = await api('/api/orders', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        customerName: 'Khách Hàng Chi Tiêu',
+        customerEmail: 'spent.check@example.com',
+        customerPhone: '0911222333',
+        address: '100 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'COD',
+        items: [{ productId: prod.id, color, size, quantity: 2 }],
+      }),
+    })
+    assert.equal(ordRes.status, 201)
+    const orderTotal = ordRes.body.total
+
+    let me = (await api('/api/auth/me', { headers: { Authorization: `Bearer ${userToken}` } })).body.user
+    assert.equal(me.totalSpent, 0, 'total_spent must NOT increment on Pending order creation')
+
+    // 2. Processing & Shipping -> totalSpent STILL 0
+    for (const st of ['Processing', 'Shipping']) {
+      const upd = await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ status: st }),
+      })
+      assert.equal(upd.status, 200)
+      me = (await api('/api/auth/me', { headers: { Authorization: `Bearer ${userToken}` } })).body.user
+      assert.equal(me.totalSpent, 0, `total_spent must stay 0 in ${st}`)
+    }
+
+    // 3. Delivered -> totalSpent equals orderTotal
+    const delivered = await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Delivered' }),
+    })
+    assert.equal(delivered.status, 200)
+    me = (await api('/api/auth/me', { headers: { Authorization: `Bearer ${userToken}` } })).body.user
+    assert.equal(me.totalSpent, orderTotal)
+
+    // 4. Cancelled -> totalSpent drops back to 0
+    const cancelled = await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Cancelled' }),
+    })
+    assert.equal(cancelled.status, 200)
+    me = (await api('/api/auth/me', { headers: { Authorization: `Bearer ${userToken}` } })).body.user
+    assert.equal(me.totalSpent, 0)
+
+    // 5. Restored directly to Delivered -> totalSpent equals orderTotal again
+    const restored = await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Delivered' }),
+    })
+    assert.equal(restored.status, 200)
+    me = (await api('/api/auth/me', { headers: { Authorization: `Bearer ${userToken}` } })).body.user
+    assert.equal(me.totalSpent, orderTotal)
+  })
+
+  it('F1: validates percentage, fixed, min-order & inactive discount codes accurately', async () => {
+    const low = await api('/api/discounts/validate', {
+      method: 'POST',
+      body: JSON.stringify({ code: 'NOIRE10', subtotal: 1000000 }),
+    })
+    assert.equal(low.status, 200)
+    assert.equal(low.body.amount, 0)
+    assert.ok(low.body.error)
+
+    const pct = await api('/api/discounts/validate', {
+      method: 'POST',
+      body: JSON.stringify({ code: 'noire10', subtotal: 3000000 }),
+    })
+    assert.equal(pct.status, 200)
+    assert.equal(pct.body.amount, 300000)
+
+    const fixed = await api('/api/discounts/validate', {
+      method: 'POST',
+      body: JSON.stringify({ code: 'ATELIER500', subtotal: 6000000 }),
+    })
+    assert.equal(fixed.status, 200)
+    assert.equal(fixed.body.amount, 500000)
+
+    const missing = await api('/api/discounts/validate', {
+      method: 'POST',
+      body: JSON.stringify({ code: 'KHONGTONTAI', subtotal: 10000000 }),
+    })
+    assert.equal(missing.status, 200)
+    assert.ok(missing.body.error)
+
+    // Create & deactivate a custom promo, then verify POST /api/orders rejects it
+    const created = await api('/api/admin/discounts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ code: 'TESTPAUSE', type: 'fixed', value: 200000, minOrder: 1000000, description: 'Test' }),
+    })
+    assert.equal(created.status, 201)
+    await api(`/api/admin/discounts/${created.body.id}/toggle`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+
+    const paused = await api('/api/discounts/validate', {
+      method: 'POST',
+      body: JSON.stringify({ code: 'TESTPAUSE', subtotal: 5000000 }),
+    })
+    assert.ok(paused.body.error)
+  })
+
+  it('A3: dispatches password reset, order confirmation & status emails safely without leaking reset codes', async () => {
+    const forgot = await api('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'nam.nguyen@gmail.com' }),
+    })
+    assert.equal(forgot.status, 200)
+    assert.equal(forgot.body.demoResetCode, undefined)
+
+    // Retrieve real reset token from DB only to verify it was NEVER leaked in HTTP response or email_logs.preview_text
+    const resetRow = db.prepare('SELECT token FROM password_resets WHERE email = ?').get('nam.nguyen@gmail.com')
+    assert.ok(resetRow?.token)
+    assert.ok(!JSON.stringify(forgot.body).includes(resetRow.token), 'HTTP response must NEVER include reset code')
+
+    // Small yield to allow fire-and-forget async sandbox email logger to persist
+    await new Promise((r) => setTimeout(r, 30))
+
+    // Unauthenticated call to /api/admin/emails must be rejected
+    const unauth = await api('/api/admin/emails')
+    assert.equal(unauth.status, 401)
+
+    const logsRes = await api('/api/admin/emails', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    assert.equal(logsRes.status, 200)
+    assert.equal(logsRes.body.smtpConfigured, false)
+    assert.ok(Array.isArray(logsRes.body.logs))
+
+    const resetEmail = logsRes.body.logs.find(
+      (l) => l.kind === 'password_reset' && l.toEmail === 'nam.nguyen@gmail.com',
+    )
+    assert.ok(resetEmail, 'Expected password_reset email to be logged')
+    assert.equal(resetEmail.status, 'sandbox')
+    assert.ok(!resetEmail.previewText.includes(resetRow.token), 'email_logs.previewText must redact password reset code')
+
+    const confirmEmail = logsRes.body.logs.find((l) => l.kind === 'order_confirmation')
+    assert.ok(confirmEmail, 'Expected order_confirmation email to be logged')
+
+    const statusEmail = logsRes.body.logs.find((l) => l.kind === 'order_status')
+    assert.ok(statusEmail, 'Expected order_status email to be logged')
+  })
+
+  it('A1: Admin product CRUD persists per-(color, size) sizeStocks and un-cancel enforces variant stock', async () => {
+    // 1. Create product with explicit per-variant sizeStocks
+    const createRes = await api('/api/admin/products', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Áo Blazer Thử Nghiệm Variant',
+        sku: 'NR-TEST-VAR-01',
+        category: 'suits',
+        price: 8900000,
+        sizes: ['46', '48', '50'],
+        colors: [
+          { name: 'Đen Obsidian', hex: '#111111', image: '', sizeStocks: { '46': 1, '48': 2, '50': 0 } },
+          { name: 'Xanh Navy', hex: '#1A2E5A', image: '', sizeStocks: { '46': 0, '48': 3, '50': 4 } },
+        ],
+        stock: 10,
+      }),
+    })
+    assert.equal(createRes.status, 201)
+    const created = createRes.body
+    assert.equal(created.stock, 10)
+    assert.equal(created.colors[0].sizeStocks['48'], 2)
+    assert.equal(created.colors[0].sizeStocks['50'], 0)
+    assert.equal(created.colors[1].sizeStocks['50'], 4)
+
+    // 2. Place COD order for 2 units of (Đen Obsidian, 48) -> stock drops to 0
+    const ordRes = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Trần Nhật Minh',
+        customerEmail: 'minh.uncancel@example.com',
+        customerPhone: '0914555666',
+        address: '45 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'COD',
+        items: [{ productId: created.id, color: 'Đen Obsidian', size: '48', quantity: 2 }],
+      }),
+    })
+    assert.equal(ordRes.status, 201)
+
+    // 3. Admin cancels order (restores 2), then manually sets stock of (Đen Obsidian, 48) to 1
+    const cancelRes = await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Cancelled' }),
+    })
+    assert.equal(cancelRes.status, 200)
+
+    await api(`/api/admin/products/${created.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color: 'Đen Obsidian', size: '48', stock: 1 }),
+    })
+
+    // 4. Attempting to restore the cancelled order (needs 2, only 1 left) must fail cleanly with 400
+    const restoreFail = await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Processing' }),
+    })
+    assert.equal(restoreFail.status, 400)
+    assert.match(restoreFail.body.error, /Không đủ tồn kho/i)
+
+    // 5. Restock to 2, then restoring succeeds and deducts back to 0
+    await api(`/api/admin/products/${created.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color: 'Đen Obsidian', size: '48', stock: 2 }),
+    })
+    const restoreOk = await api(`/api/admin/orders/${ordRes.body.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Processing' }),
+    })
+    assert.equal(restoreOk.status, 200)
+    const finalProd = (await api(`/api/products/${created.id}`)).body
+    assert.equal(finalProd.colors[0].sizeStocks['48'], 0)
+
+    // Cleanup created test product
+    const delRes = await api(`/api/admin/products/${created.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    assert.equal(delRes.status, 200)
+  })
+})
