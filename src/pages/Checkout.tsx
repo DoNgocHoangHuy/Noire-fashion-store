@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { AlertCircle, Check, CheckCircle2, Clock, Copy, CreditCard, Gift, QrCode, ShieldCheck, Tag, Truck, XCircle } from 'lucide-react'
+import { AlertCircle, Check, CheckCircle2, Clock, Copy, CreditCard, Gift, QrCode, ShieldCheck, Smartphone, Tag, Truck, XCircle } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
@@ -10,52 +10,9 @@ import type { Order, ShippingQuote } from '../types'
 
 const PENDING_QR_KEY = 'noire.pending_qr_order'
 
-function formatCardNumber(raw: string): string {
-  return raw.replace(/\D/g, '').slice(0, 16).replace(/(.{4})/g, '$1 ').trim()
-}
-
-function formatExpiry(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 4)
-  return digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits
-}
-
 function isValidVnPhone(phone: string): boolean {
   const digits = phone.replace(/[\s.-]/g, '')
   return /^(0|\+84)([35789]\d{8}|2\d{8,9})$/.test(digits)
-}
-
-function passesLuhn(digits: string): boolean {
-  if (!/^\d{16}$/.test(digits)) return false
-  if (/^0+$/.test(digits)) return false
-  let sum = 0
-  let doubleNext = false
-  for (let i = digits.length - 1; i >= 0; i--) {
-    let n = Number(digits[i])
-    if (doubleNext) {
-      n *= 2
-      if (n > 9) n -= 9
-    }
-    sum += n
-    doubleNext = !doubleNext
-  }
-  return sum % 10 === 0
-}
-
-function isValidCardExpiry(mmYY: string): { valid: boolean; reason?: string } {
-  const m = mmYY.match(/^(\d{2})\/(\d{2})$/)
-  if (!m) return { valid: false, reason: 'Ngày hết hạn thẻ phải theo định dạng MM/YY (ví dụ 12/29).' }
-  const month = Number(m[1])
-  const year = 2000 + Number(m[2])
-  if (month < 1 || month > 12) {
-    return { valid: false, reason: 'Tháng hết hạn thẻ không hợp lệ (chỉ từ 01 đến 12).' }
-  }
-  const now = new Date()
-  const curYear = now.getFullYear()
-  const curMonth = now.getMonth() + 1
-  if (year < curYear || (year === curYear && month < curMonth)) {
-    return { valid: false, reason: 'Thẻ thanh toán đã hết hạn.' }
-  }
-  return { valid: true }
 }
 
 function remainingSeconds(expiresAt?: string): number {
@@ -92,10 +49,13 @@ export function Checkout() {
   const [giftWrap, setGiftWrap] = useState(true)
 
   const [paymentMethod, setPaymentMethod] = useState<Order['paymentMethod']>('BankTransfer')
-  const [cardNumber, setCardNumber] = useState('')
-  const [cardName, setCardName] = useState('')
-  const [cardExpiry, setCardExpiry] = useState('')
-  const [cardCvv, setCardCvv] = useState('')
+  const [gatewayConfig, setGatewayConfig] = useState<{
+    vnpayMode: 'live' | 'sandbox'
+    momoMode: 'live' | 'sandbox'
+    vietQrMode: 'live' | 'sandbox'
+    bankWebhookEnabled: boolean
+  }>({ vnpayMode: 'sandbox', momoMode: 'sandbox', vietQrMode: 'sandbox', bankWebhookEnabled: false })
+  const [processingGateway, setProcessingGateway] = useState(false)
 
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -111,6 +71,46 @@ export function Checkout() {
     .map((item) => ({ item, prod: products.find((p) => p.id === item.productId) }))
     .filter((r): r is { item: (typeof cart)[number]; prod: NonNullable<(typeof products)[number]> } => Boolean(r.prod))
   const totalCartItems = resolvedRows.reduce((s, r) => s + r.item.quantity, 0)
+
+  // Load live vs sandbox payment gateway status
+  useEffect(() => {
+    apiRequest<{
+      vnpayMode: 'live' | 'sandbox'
+      momoMode: 'live' | 'sandbox'
+      vietQrMode: 'live' | 'sandbox'
+      bankWebhookEnabled: boolean
+    }>('/api/payments/config')
+      .then(setGatewayConfig)
+      .catch(() => { /* keep defaults */ })
+  }, [])
+
+  // Handle VNPay / MoMo redirect return URL (?gatewayResult=...&orderId=...&token=...)
+  useEffect(() => {
+    const gwResult = params.get('gatewayResult')
+    const gwOrderId = params.get('orderId')
+    const gwToken = params.get('token') ?? undefined
+    if (!gwResult) return
+    if (gwOrderId) {
+      const headers: Record<string, string> = {}
+      if (gwToken) headers['X-Payment-Token'] = gwToken
+      apiRequest<Order>(`/api/orders/${encodeURIComponent(gwOrderId)}`, { headers })
+        .then((ord) => {
+          setActiveOrder(ord)
+          setPaymentToken(gwToken ?? ord.paymentToken)
+          void Promise.all([reloadCatalog(), reloadMyOrders()])
+          if (gwResult === 'success') notify(`Thanh toán thành công cho đơn ${ord.code}!`, 'gold')
+          else notify('Giao dịch qua cổng thanh toán chưa hoàn tất. Bạn có thể thử lại hoặc huỷ đơn.', 'error')
+        })
+        .catch(() => notify('Không thể tải kết quả giao dịch thanh toán.', 'error'))
+    } else if (gwResult !== 'success') {
+      notify('Xác thực phản hồi cổng thanh toán không hợp lệ.', 'error')
+    }
+    const next = new URLSearchParams(params)
+    next.delete('gatewayResult')
+    next.delete('orderId')
+    next.delete('token')
+    setParams(next, { replace: true })
+  }, [])
 
   // Fetch live address-based shipping quote from server (GHN / GHTK / Quảng Ngãi zone matrix)
   useEffect(() => {
@@ -375,34 +375,6 @@ export function Checkout() {
       setPromoError('')
     }
 
-    if (paymentMethod === 'Card') {
-      const digits = cardNumber.replace(/\D/g, '')
-      if (!passesLuhn(digits)) {
-        const msg = 'Số thẻ không hợp lệ (cần đủ 16 chữ số hợp chuẩn; bạn có thể bấm "Điền thẻ test").'
-        setFormError(msg)
-        notify(msg, 'error')
-        return
-      }
-      if (cardName.trim().length < 2) {
-        const msg = 'Vui lòng nhập tên chủ thẻ.'
-        setFormError(msg)
-        notify(msg, 'error')
-        return
-      }
-      const expCheck = isValidCardExpiry(cardExpiry)
-      if (!expCheck.valid) {
-        setFormError(expCheck.reason || 'Ngày hết hạn thẻ không hợp lệ.')
-        notify(expCheck.reason || 'Ngày hết hạn thẻ không hợp lệ.', 'error')
-        return
-      }
-      if (!/^\d{3,4}$/.test(cardCvv)) {
-        const msg = 'Mã CVV phải gồm 3 hoặc 4 chữ số.'
-        setFormError(msg)
-        notify(msg, 'error')
-        return
-      }
-    }
-
     // Deduplicate address parts cleanly
     const addressParts: string[] = []
     for (const part of [street.trim(), ward.trim(), district.trim()]) {
@@ -427,8 +399,15 @@ export function Checkout() {
         promoCode: finalPromo,
         deliverySlot,
         giftWrap,
-        cardLast4: paymentMethod === 'Card' ? cardNumber.replace(/\D/g, '').slice(-4) : undefined,
       })
+
+      // Live VNPay / MoMo redirect when merchant credentials are configured in .env
+      if ((order.paymentMethod === 'VNPay' || order.paymentMethod === 'MoMo') && order.paymentGateway?.payUrl) {
+        sessionStorage.removeItem(PENDING_QR_KEY)
+        window.location.href = order.paymentGateway.payUrl
+        return
+      }
+
       setActiveOrder(order)
       setPaymentToken(order.paymentToken)
       setSecondsLeft(remainingSeconds(order.vietQr?.expiresAt))
@@ -446,6 +425,41 @@ export function Checkout() {
       notify(msg, 'error')
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  async function handleSandboxGateway(result: 'success' | 'cancel') {
+    if (!activeOrder) return
+    setProcessingGateway(true)
+    const itemsToRestore = activeOrder.items.map((it) => ({
+      productId: it.productId,
+      size: it.size,
+      color: it.color,
+      image: it.image,
+      quantity: it.quantity,
+    }))
+    try {
+      const headers: Record<string, string> = {}
+      if (paymentToken) headers['X-Payment-Token'] = paymentToken
+      const updated = await apiRequest<Order>('/api/payments/sandbox-complete', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ orderId: activeOrder.id, result }),
+      })
+      await Promise.all([reloadCatalog(), reloadMyOrders()])
+      if (result === 'cancel') {
+        restoreItemsToCart(itemsToRestore)
+        setActiveOrder(null)
+        setPaymentToken(undefined)
+        notify(`Đã huỷ giao dịch ${activeOrder.paymentMethod}, hoàn tồn kho và khôi phục giỏ hàng.`, 'gold')
+      } else {
+        setActiveOrder(updated)
+        notify(`Thanh toán ${activeOrder.paymentMethod} thành công! Mã GD ${updated.transactionId ?? ''}.`, 'gold')
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể xử lý giao dịch cổng thanh toán.', 'error')
+    } finally {
+      setProcessingGateway(false)
     }
   }
 
@@ -619,6 +633,70 @@ export function Checkout() {
                   <ShieldCheck size={15} color="#785f36" /> Phiên thanh toán được giữ nguyên nếu bạn tải lại trang.
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Step 2A-Gateway: VNPay / MoMo Sandbox Payment Gate (when live merchant keys aren't configured yet)
+  if (
+    activeOrder &&
+    (activeOrder.paymentMethod === 'VNPay' || activeOrder.paymentMethod === 'MoMo') &&
+    activeOrder.paymentStatus === 'Unpaid' &&
+    activeOrder.status !== 'Cancelled'
+  ) {
+    const isMoMo = activeOrder.paymentMethod === 'MoMo'
+    return (
+      <div className="page-offset" style={{ paddingBottom: 88 }}>
+        <div className="container" style={{ maxWidth: 660 }}>
+          <div className="panel-box" style={{ padding: '34px 26px', display: 'grid', gap: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderRadius: 10, background: 'rgba(180,154,112,0.16)', fontSize: 13 }}>
+              <AlertCircle size={18} color="#785f36" style={{ flexShrink: 0 }} />
+              <span>
+                <strong>Cổng {activeOrder.paymentMethod} (Sandbox):</strong> Chưa cấu hình khóa merchant thật trong <code>.env</code> nên bạn có thể mô phỏng xác nhận hoặc huỷ giao dịch an toàn tại đây.
+              </span>
+            </div>
+
+            <div>
+              <span className="eyebrow">Cổng thanh toán {activeOrder.paymentMethod}</span>
+              <h1 className="serif" style={{ fontSize: 30, margin: '6px 0 4px' }}>Đơn hàng {activeOrder.code}</h1>
+              <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+                {isMoMo
+                  ? 'Thanh toán qua Ví MoMo / QR MoMo đa ngân hàng.'
+                  : 'Thanh toán qua cổng VNPay (VNPAY-QR, thẻ ATM nội địa, Visa / Mastercard).'}
+              </p>
+            </div>
+
+            <div style={{ padding: 18, borderRadius: 12, background: 'var(--ivory-soft)', border: '1px solid var(--line)', display: 'grid', gap: 8, fontSize: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="muted">Khách hàng</span>
+                <strong>{activeOrder.customerName}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="muted">Số tiền thanh toán</span>
+                <strong className="num" style={{ fontSize: 19, color: 'var(--champagne-dark)' }}>{formatVnd(activeOrder.total)}</strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gap: 10 }}>
+              <button
+                type="button"
+                className="btn-lux full"
+                disabled={processingGateway}
+                onClick={() => void handleSandboxGateway('success')}
+              >
+                <CheckCircle2 size={16} /> {processingGateway ? 'Đang xác thực…' : `Xác nhận thanh toán ${activeOrder.paymentMethod} thành công (Sandbox)`}
+              </button>
+              <button
+                type="button"
+                className="btn-lux outline full sm"
+                disabled={processingGateway}
+                onClick={() => void handleSandboxGateway('cancel')}
+              >
+                <XCircle size={14} /> Huỷ giao dịch &amp; khôi phục giỏ hàng
+              </button>
             </div>
           </div>
         </div>
@@ -838,8 +916,23 @@ export function Checkout() {
               <h3 className="serif" style={{ fontSize: 22, margin: '26px 0 14px' }}>2. Phương thức thanh toán</h3>
               <div style={{ display: 'grid', gap: 12 }}>
                 {([
-                  ['BankTransfer', 'Chuyển khoản QR (Chế độ mô phỏng Demo / Sandbox)', QrCode],
-                  ['Card', 'Thẻ Visa / Mastercard (Chế độ mô phỏng Demo)', CreditCard],
+                  [
+                    'BankTransfer',
+                    gatewayConfig.vietQrMode === 'live'
+                      ? `Chuyển khoản VietQR${gatewayConfig.bankWebhookEnabled ? ' (Tự xác nhận SePay / Casso)' : ''}`
+                      : 'Chuyển khoản QR (Chế độ mô phỏng Sandbox)',
+                    QrCode,
+                  ],
+                  [
+                    'VNPay',
+                    `Cổng thanh toán VNPay — ATM / VNPAY-QR / Visa (${gatewayConfig.vnpayMode === 'live' ? 'Trực tuyến' : 'Sandbox'})`,
+                    CreditCard,
+                  ],
+                  [
+                    'MoMo',
+                    `Ví điện tử MoMo — QR / Liên kết ngân hàng (${gatewayConfig.momoMode === 'live' ? 'Trực tuyến' : 'Sandbox'})`,
+                    Smartphone,
+                  ],
                   ['COD', 'Thanh toán tiền mặt khi nhận hàng (COD)', Truck],
                 ] as const).map(([key, label, IconComp]) => (
                   <label
@@ -866,93 +959,20 @@ export function Checkout() {
                 <div style={{ marginTop: 14, padding: 16, borderRadius: 12, background: 'var(--ivory-soft)', border: '1px dashed var(--champagne)', display: 'flex', gap: 12, alignItems: 'center' }}>
                   <QrCode size={28} color="#785f36" style={{ flexShrink: 0 }} />
                   <div style={{ fontSize: 13, color: 'var(--stone)', lineHeight: 1.6 }}>
-                    Hệ thống sẽ tạo mã QR mô phỏng với số tiền <strong>{formatVnd(grandTotal)}</strong> (hiệu lực 15 phút). Đây là môi trường thử nghiệm nên không phát sinh chuyển tiền thật.
+                    {gatewayConfig.vietQrMode === 'live'
+                      ? <>Hệ thống sẽ tạo mã VietQR chuẩn cho số tiền <strong>{formatVnd(grandTotal)}</strong> (giữ kho 15 phút). Chuyển khoản đúng nội dung để hệ thống tự đối soát.</>
+                      : <>Hệ thống sẽ tạo mã QR mô phỏng với số tiền <strong>{formatVnd(grandTotal)}</strong> (hiệu lực 15 phút). Không phát sinh chuyển tiền thật.</>}
                   </div>
                 </div>
               )}
 
-              {paymentMethod === 'Card' && (
-                <div className="checkout-card-box">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12.5, color: 'var(--champagne-dark)' }}>
-                    <span><strong>Chế độ thử nghiệm (Demo):</strong> Không trừ tiền thật — chỉ nhập dữ liệu thẻ mẫu.</span>
-                    <button
-                      type="button"
-                      className="btn-lux outline sm"
-                      onClick={() => {
-                        setCardNumber('4242 4242 4242 4242')
-                        setCardName((fullName || 'NGUYEN HOANG NAM').toUpperCase())
-                        setCardExpiry('12/29')
-                        setCardCvv('123')
-                        setFormError('')
-                      }}
-                    >
-                      Điền thẻ test
-                    </button>
-                  </div>
-                  <div className="checkout-card-preview">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 12, letterSpacing: '0.14em', color: '#B49A70' }}>DEMO TEST CARD</span>
-                      <strong style={{ fontSize: 13 }}>{cardNumber.startsWith('5') ? 'MASTERCARD' : 'VISA'}</strong>
-                    </div>
-                    <div className="num checkout-card-preview-num">{cardNumber || '•••• •••• •••• ••••'}</div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 12, opacity: 0.88 }}>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cardName || 'TÊN CHỦ THẺ'}</span>
-                      <span className="num" style={{ flexShrink: 0 }}>EXP {cardExpiry || 'MM/YY'}</span>
-                    </div>
-                  </div>
-                  <div className="field-lux" style={{ marginBottom: 0 }}>
-                    <label htmlFor="ck-card-num">Số thẻ (16 chữ số) *</label>
-                    <input
-                      id="ck-card-num"
-                      required
-                      inputMode="numeric"
-                      maxLength={19}
-                      autoComplete="cc-number"
-                      value={cardNumber}
-                      onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
-                      placeholder="4242 4242 4242 4242"
-                    />
-                  </div>
-                  <div className="form-2">
-                    <div className="field-lux" style={{ marginBottom: 0 }}>
-                      <label htmlFor="ck-card-name">Tên in trên thẻ *</label>
-                      <input
-                        id="ck-card-name"
-                        required
-                        autoComplete="cc-name"
-                        value={cardName}
-                        onChange={(e) => setCardName(e.target.value.toUpperCase())}
-                        placeholder="NGUYEN HOANG NAM"
-                      />
-                    </div>
-                    <div className="checkout-card-exp-grid">
-                      <div className="field-lux" style={{ marginBottom: 0 }}>
-                        <label htmlFor="ck-card-exp">Hết hạn *</label>
-                        <input
-                          id="ck-card-exp"
-                          required
-                          inputMode="numeric"
-                          maxLength={5}
-                          autoComplete="cc-exp"
-                          value={cardExpiry}
-                          onChange={(e) => setCardExpiry(formatExpiry(e.target.value))}
-                          placeholder="MM/YY"
-                        />
-                      </div>
-                      <div className="field-lux" style={{ marginBottom: 0 }}>
-                        <label htmlFor="ck-card-cvv">CVV *</label>
-                        <input
-                          id="ck-card-cvv"
-                          required
-                          inputMode="numeric"
-                          maxLength={4}
-                          autoComplete="cc-csc"
-                          value={cardCvv}
-                          onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))}
-                          placeholder="123"
-                        />
-                      </div>
-                    </div>
+              {(paymentMethod === 'VNPay' || paymentMethod === 'MoMo') && (
+                <div style={{ marginTop: 14, padding: 16, borderRadius: 12, background: 'var(--ivory-soft)', border: '1px dashed var(--champagne)', display: 'flex', gap: 12, alignItems: 'center' }}>
+                  {paymentMethod === 'MoMo' ? <Smartphone size={26} color="#785f36" style={{ flexShrink: 0 }} /> : <CreditCard size={26} color="#785f36" style={{ flexShrink: 0 }} />}
+                  <div style={{ fontSize: 13, color: 'var(--stone)', lineHeight: 1.6 }}>
+                    {(paymentMethod === 'VNPay' ? gatewayConfig.vnpayMode : gatewayConfig.momoMode) === 'live'
+                      ? <>Bạn sẽ được chuyển hướng an toàn sang cổng thanh toán chính thức của <strong>{paymentMethod}</strong> (ký số bảo mật HMAC) để thanh toán <strong>{formatVnd(grandTotal)}</strong>.</>
+                      : <>Đang chạy chế độ <strong>{paymentMethod} Sandbox</strong> (chưa cấu hình khóa merchant trong <code>.env</code>). Không phát sinh trừ tiền thật.</>}
                   </div>
                 </div>
               )}
@@ -1058,9 +1078,11 @@ export function Checkout() {
                   ? 'Đang xử lý đơn hàng…'
                   : paymentMethod === 'BankTransfer'
                     ? 'Tạo mã QR thanh toán'
-                    : paymentMethod === 'Card'
-                      ? `Thanh toán ${formatVnd(grandTotal)} (Demo)`
-                      : 'Xác nhận đặt hàng COD'}
+                    : paymentMethod === 'VNPay'
+                      ? `Thanh toán ${formatVnd(grandTotal)} qua VNPay`
+                      : paymentMethod === 'MoMo'
+                        ? `Thanh toán ${formatVnd(grandTotal)} qua Ví MoMo`
+                        : 'Xác nhận đặt hàng COD'}
               </button>
             </div>
           </form>

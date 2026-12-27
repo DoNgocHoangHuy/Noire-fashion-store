@@ -1058,4 +1058,155 @@ describe('NOIRÉ Core Backend Suite (Group A + F1)', () => {
     assert.equal(ordHcm.shippingFee, 38000)
     assert.equal(ordHcm.total, prod.price + 38000)
   })
+
+  it('C2: verifies VNPay HMAC-SHA512 IPN, MoMo HMAC-SHA256 IPN & sandbox gateway cancel/success', async () => {
+    const payMod = await import('../server/payments.js')
+    const prod = (await api('/api/products/p-09')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 6 }),
+    })
+
+    // 1. VNPay real HMAC-SHA512 IPN verification
+    process.env.VNPAY_TMN_CODE = 'NOIRETEST'
+    process.env.VNPAY_HASH_SECRET = 'VNPAY_SUPER_SECRET_KEY_123456'
+
+    const vnpOrder = (await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Khách VNPay',
+        customerEmail: 'vnpay.c2@example.com',
+        customerPhone: '0916111222',
+        address: '10 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'VNPay',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })).body
+    assert.equal(vnpOrder.paymentGateway.mode, 'live')
+    assert.ok(vnpOrder.paymentGateway.payUrl.includes('vnp_SecureHash='))
+
+    // Forged VNPay IPN -> RspCode '97'
+    const badVnp = await api(`/api/payments/vnpay-ipn?vnp_TxnRef=${encodeURIComponent(vnpOrder.code)}&vnp_Amount=${vnpOrder.total * 100}&vnp_ResponseCode=00&vnp_SecureHash=forged`)
+    assert.equal(badVnp.body.RspCode, '97')
+
+    // Valid signed VNPay IPN -> RspCode '00' & marks order Paid
+    const vnpParams = {
+      vnp_TmnCode: process.env.VNPAY_TMN_CODE,
+      vnp_TxnRef: vnpOrder.code,
+      vnp_Amount: String(vnpOrder.total * 100),
+      vnp_ResponseCode: '00',
+      vnp_TransactionStatus: '00',
+      vnp_TransactionNo: '14998877',
+    }
+    const vnpSig = payMod.signVnPayParams(vnpParams, process.env.VNPAY_HASH_SECRET)
+    const vnpQs = `${payMod.buildVnPayQueryString(vnpParams)}&vnp_SecureHash=${vnpSig}`
+    const okVnp = await api(`/api/payments/vnpay-ipn?${vnpQs}`)
+    assert.equal(okVnp.body.RspCode, '00')
+    const paidVnpRow = db.prepare('SELECT status, payment_status, transaction_id FROM orders WHERE id = ?').get(vnpOrder.id)
+    assert.equal(paidVnpRow.payment_status, 'Paid')
+    assert.equal(paidVnpRow.status, 'Processing')
+    assert.equal(paidVnpRow.transaction_id, 'VNPAY-14998877')
+
+    // Replay returns '02' (already confirmed)
+    const dupVnp = await api(`/api/payments/vnpay-ipn?${vnpQs}`)
+    assert.equal(dupVnp.body.RspCode, '02')
+
+    // 2. MoMo HMAC-SHA256 IPN verification
+    process.env.MOMO_PARTNER_CODE = ''
+    process.env.MOMO_ACCESS_KEY = ''
+    process.env.MOMO_SECRET_KEY = ''
+    const momoOrder = (await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Khách MoMo',
+        customerEmail: 'momo.c2@example.com',
+        customerPhone: '0916333444',
+        address: '12 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'MoMo',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })).body
+    assert.equal(momoOrder.paymentGateway.mode, 'sandbox')
+
+    process.env.MOMO_PARTNER_CODE = 'MOMOTEST'
+    process.env.MOMO_ACCESS_KEY = 'MOMO_ACCESS_123'
+    process.env.MOMO_SECRET_KEY = 'MOMO_SECRET_456'
+
+    const momoPayload = {
+      partnerCode: 'MOMOTEST',
+      orderId: momoOrder.code,
+      requestId: `${momoOrder.code}-req`,
+      amount: momoOrder.total,
+      orderInfo: `Thanh toan ${momoOrder.code}`,
+      orderType: 'momo_wallet',
+      transId: 99887766,
+      resultCode: 0,
+      message: 'Success',
+      payType: 'qr',
+      responseTime: Date.now(),
+      extraData: '',
+    }
+    const rawMomo = [
+      `accessKey=${process.env.MOMO_ACCESS_KEY}`,
+      `amount=${momoPayload.amount}`,
+      `extraData=${momoPayload.extraData}`,
+      `message=${momoPayload.message}`,
+      `orderId=${momoPayload.orderId}`,
+      `orderInfo=${momoPayload.orderInfo}`,
+      `orderType=${momoPayload.orderType}`,
+      `partnerCode=${momoPayload.partnerCode}`,
+      `payType=${momoPayload.payType}`,
+      `requestId=${momoPayload.requestId}`,
+      `responseTime=${momoPayload.responseTime}`,
+      `resultCode=${momoPayload.resultCode}`,
+      `transId=${momoPayload.transId}`,
+    ].join('&')
+    const badMomo = await api('/api/payments/momo-ipn', {
+      method: 'POST',
+      body: JSON.stringify({ ...momoPayload, signature: 'bad-sig' }),
+    })
+    assert.equal(badMomo.status, 400)
+
+    const okMomo = await api('/api/payments/momo-ipn', {
+      method: 'POST',
+      body: JSON.stringify({ ...momoPayload, signature: payMod.signMoMoRaw(rawMomo, process.env.MOMO_SECRET_KEY) }),
+    })
+    assert.equal(okMomo.status, 200)
+    assert.equal(okMomo.body.paid, true)
+    assert.equal(db.prepare('SELECT payment_status FROM orders WHERE id = ?').get(momoOrder.id).payment_status, 'Paid')
+
+    // 3. Sandbox cancel flow restores variant stock cleanly
+    process.env.VNPAY_TMN_CODE = ''
+    process.env.VNPAY_HASH_SECRET = ''
+    process.env.MOMO_PARTNER_CODE = ''
+    process.env.MOMO_ACCESS_KEY = ''
+    process.env.MOMO_SECRET_KEY = ''
+
+    const stockBeforeCancel = (await api(`/api/products/${prod.id}`)).body.colors[0].sizeStocks[size]
+    const sbOrder = (await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Khách Sandbox',
+        customerEmail: 'sb.c2@example.com',
+        customerPhone: '0916555666',
+        address: '15 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'VNPay',
+        items: [{ productId: prod.id, color, size, quantity: 2 }],
+      }),
+    })).body
+    const cancelSb = await api('/api/payments/sandbox-complete', {
+      method: 'POST',
+      headers: { 'X-Payment-Token': sbOrder.paymentToken },
+      body: JSON.stringify({ orderId: sbOrder.id, result: 'cancel' }),
+    })
+    assert.equal(cancelSb.status, 200)
+    assert.equal(cancelSb.body.status, 'Cancelled')
+    assert.equal((await api(`/api/products/${prod.id}`)).body.colors[0].sizeStocks[size], stockBeforeCancel)
+  })
 })

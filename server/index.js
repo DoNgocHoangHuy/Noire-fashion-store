@@ -31,6 +31,14 @@ import {
   sendRestockAlertEmail,
 } from './mailer.js'
 import { calculateShippingQuote } from './shipping.js'
+import {
+  buildMoMoSession,
+  buildVnPaySession,
+  isMoMoConfigured,
+  isVnPayConfigured,
+  verifyMoMoCallback,
+  verifyVnPayCallback,
+} from './payments.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -825,7 +833,7 @@ export function expireOverdueQrOrders(nowMs = Date.now()) {
   const ttlMinutes = getQrExpiryMinutes()
   const ttlMs = ttlMinutes * 60 * 1000
   const pendingQrRows = db
-    .prepare("SELECT * FROM orders WHERE payment_method = 'BankTransfer' AND payment_status = 'Unpaid' AND status = 'Pending'")
+    .prepare("SELECT * FROM orders WHERE payment_method IN ('BankTransfer', 'VNPay', 'MoMo') AND payment_status = 'Unpaid' AND status = 'Pending'")
     .all()
 
   const cancelledOrders = []
@@ -1092,6 +1100,10 @@ app.post('/api/orders', async (req, res) => {
     hydrated.paymentToken = paymentToken
     if (method === 'BankTransfer') {
       hydrated.vietQr = buildVietQr(orderCode, total, createdAt)
+    } else if (method === 'VNPay') {
+      hydrated.paymentGateway = buildVnPaySession({ order: hydrated, clientIp: getClientIp(req) })
+    } else if (method === 'MoMo') {
+      hydrated.paymentGateway = await buildMoMoSession({ order: hydrated })
     }
     void sendOrderConfirmationEmail(hydrated)
     res.status(201).json(hydrated)
@@ -1375,6 +1387,186 @@ app.post('/api/webhooks/bank-transfer', (req, res) => {
     return handleCassoWebhook(req, res)
   }
   return handleSePayWebhook(req, res)
+})
+
+// ---------- Payment Gateways (C2: VNPay HMAC-SHA512, MoMo HMAC-SHA256 & Safe Sandbox) ----------
+app.get('/api/payments/config', (_req, res) => {
+  res.json({
+    vnpayMode: isVnPayConfigured() ? 'live' : 'sandbox',
+    momoMode: isMoMoConfigured() ? 'live' : 'sandbox',
+    vietQrMode: process.env.VIETQR_ACCOUNT_NO?.trim() ? 'live' : 'sandbox',
+    bankWebhookEnabled: Boolean(process.env.SEPAY_WEBHOOK_API_KEY?.trim() || process.env.CASSO_SECURE_TOKEN?.trim()),
+  })
+})
+
+function finalizeGatewayOrder({ orderRow, provider, txnId, amount, actor }) {
+  if (orderRow.status === 'Cancelled') return { ok: false, code: 'order_cancelled' }
+  if (orderRow.payment_status === 'Paid') return { ok: true, alreadyPaid: true, order: hydrateOrder(orderRow) }
+  if (Number(amount) < Number(orderRow.total)) return { ok: false, code: 'invalid_amount' }
+
+  const nextStatus = orderRow.status === 'Pending' ? 'Processing' : orderRow.status
+  db.exec('BEGIN')
+  try {
+    db.prepare("UPDATE orders SET payment_status = 'Paid', status = ?, transaction_id = ? WHERE id = ?").run(
+      nextStatus,
+      txnId,
+      orderRow.id,
+    )
+    recordOrderEvent(orderRow.id, {
+      status: nextStatus,
+      title: `Thanh toán ${provider} thành công`,
+      note: `Mã giao dịch: ${txnId} · Số tiền: ${new Intl.NumberFormat('vi-VN').format(amount)}₫.`,
+      actor,
+    })
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderRow.id)
+  const hydrated = hydrateOrder(updated)
+  void sendOrderStatusEmail(hydrated, `Thanh toán qua cổng ${provider} thành công (Mã GD: ${txnId}).`)
+  return { ok: true, alreadyPaid: false, order: hydrated }
+}
+
+app.get('/api/payments/vnpay-ipn', (req, res) => {
+  const check = verifyVnPayCallback(req.query)
+  if (!check.valid) return res.json({ RspCode: '97', Message: 'Invalid signature' })
+
+  const orderRow = db.prepare('SELECT * FROM orders WHERE UPPER(code) = UPPER(?)').get(check.orderCode)
+  if (!orderRow) return res.json({ RspCode: '01', Message: 'Order not found' })
+  if (check.amount !== orderRow.total) return res.json({ RspCode: '04', Message: 'Invalid amount' })
+  if (orderRow.payment_status === 'Paid') return res.json({ RspCode: '02', Message: 'Order already confirmed' })
+
+  if (check.responseCode !== '00' || check.transactionStatus !== '00') {
+    recordOrderEvent(orderRow.id, {
+      status: orderRow.status,
+      title: 'Thanh toán VNPay không thành công',
+      note: `Mã phản hồi VNPay: ${check.responseCode || 'unknown'}`,
+      actor: 'vnpay',
+    })
+    return res.json({ RspCode: '00', Message: 'Confirm failed status recorded' })
+  }
+
+  const txnId = `VNPAY-${check.transactionNo || Date.now()}`
+  const outcome = finalizeGatewayOrder({ orderRow, provider: 'VNPay', txnId, amount: check.amount, actor: 'vnpay' })
+  if (!outcome.ok) return res.json({ RspCode: '02', Message: outcome.code })
+  res.json({ RspCode: '00', Message: 'Confirm Success' })
+})
+
+app.get('/api/payments/vnpay-return', (req, res) => {
+  const siteUrl = (process.env.SITE_URL || 'http://localhost:5174').replace(/\/$/, '')
+  const check = verifyVnPayCallback(req.query)
+  if (!check.valid) {
+    return res.redirect(`${siteUrl}/checkout?gatewayResult=invalid`)
+  }
+  const orderRow = db.prepare('SELECT * FROM orders WHERE UPPER(code) = UPPER(?)').get(check.orderCode)
+  if (!orderRow) {
+    return res.redirect(`${siteUrl}/checkout?gatewayResult=notfound`)
+  }
+  if (check.responseCode === '00' && check.amount === orderRow.total) {
+    const txnId = `VNPAY-${check.transactionNo || Date.now()}`
+    finalizeGatewayOrder({ orderRow, provider: 'VNPay', txnId, amount: check.amount, actor: 'vnpay' })
+    return res.redirect(`${siteUrl}/checkout?gatewayResult=success&orderId=${encodeURIComponent(orderRow.id)}&token=${encodeURIComponent(orderRow.payment_token || '')}`)
+  }
+  return res.redirect(`${siteUrl}/checkout?gatewayResult=failed&orderId=${encodeURIComponent(orderRow.id)}&token=${encodeURIComponent(orderRow.payment_token || '')}`)
+})
+
+app.post('/api/payments/momo-ipn', (req, res) => {
+  const check = verifyMoMoCallback(req.body)
+  if (!check.valid) return res.status(400).json({ error: 'Chữ ký MoMo không hợp lệ.' })
+
+  const orderRow = db.prepare('SELECT * FROM orders WHERE UPPER(code) = UPPER(?)').get(check.orderCode)
+  if (!orderRow) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
+  if (check.amount !== orderRow.total) return res.status(400).json({ error: 'Số tiền không khớp.' })
+
+  if (check.resultCode !== 0) {
+    recordOrderEvent(orderRow.id, {
+      status: orderRow.status,
+      title: 'Thanh toán MoMo chưa hoàn tất',
+      note: `Mã phản hồi MoMo: ${check.resultCode}`,
+      actor: 'momo',
+    })
+    return res.status(200).json({ ok: true, paid: false })
+  }
+
+  const txnId = `MOMO-${check.transId || Date.now()}`
+  const outcome = finalizeGatewayOrder({ orderRow, provider: 'MoMo', txnId, amount: check.amount, actor: 'momo' })
+  if (!outcome.ok) return res.status(400).json({ error: outcome.code })
+  res.json({ ok: true, paid: true, transactionId: txnId })
+})
+
+app.get('/api/payments/momo-return', (req, res) => {
+  const siteUrl = (process.env.SITE_URL || 'http://localhost:5174').replace(/\/$/, '')
+  const check = verifyMoMoCallback(req.query)
+  const orderRow = check.orderCode
+    ? db.prepare('SELECT * FROM orders WHERE UPPER(code) = UPPER(?)').get(check.orderCode)
+    : null
+  if (check.valid && orderRow && check.resultCode === 0 && check.amount === orderRow.total) {
+    const txnId = `MOMO-${check.transId || Date.now()}`
+    finalizeGatewayOrder({ orderRow, provider: 'MoMo', txnId, amount: check.amount, actor: 'momo' })
+    return res.redirect(`${siteUrl}/checkout?gatewayResult=success&orderId=${encodeURIComponent(orderRow.id)}&token=${encodeURIComponent(orderRow.payment_token || '')}`)
+  }
+  return res.redirect(`${siteUrl}/checkout?gatewayResult=failed${orderRow ? `&orderId=${encodeURIComponent(orderRow.id)}&token=${encodeURIComponent(orderRow.payment_token || '')}` : ''}`)
+})
+
+app.post('/api/payments/sandbox-complete', (req, res) => {
+  expireOverdueQrOrders()
+  const { orderId, result = 'success' } = req.body || {}
+  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId)
+  if (!row) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
+  if (!['VNPay', 'MoMo'].includes(row.payment_method)) {
+    return res.status(400).json({ error: 'Đơn hàng không thuộc cổng VNPay hoặc MoMo.' })
+  }
+  const isLive = row.payment_method === 'VNPay' ? isVnPayConfigured() : isMoMoConfigured()
+  if (isLive || !ALLOW_DEMO_PAYMENT) {
+    return res.status(403).json({ error: 'Cổng thanh toán đang ở chế độ thực tế — không thể xác nhận bằng chế độ Sandbox.' })
+  }
+
+  const user = getAuthUser(req)
+  const reqToken = String(req.headers['x-payment-token'] || req.body?.paymentToken || '')
+  const isAdmin = Boolean(user && (user.role === 'Admin' || user.role === 'Staff'))
+  const isOwner = Boolean(user && row.user_id && row.user_id === user.id)
+  const hasToken = Boolean(row.payment_token && reqToken && safeTokenEqual(row.payment_token, reqToken))
+  if (!isAdmin && !isOwner && !hasToken) {
+    return res.status(403).json({ error: 'Thiếu mã xác thực phiên thanh toán hợp lệ.' })
+  }
+  if (row.status === 'Cancelled') {
+    return res.status(400).json({ error: 'Đơn hàng đã bị huỷ, không thể hoàn tất thanh toán.' })
+  }
+
+  if (result === 'cancel') {
+    db.exec('BEGIN')
+    let touched = []
+    try {
+      touched = rollbackOrderToCancelled(row)
+      recordOrderEvent(row.id, {
+        status: 'Cancelled',
+        title: `Huỷ thanh toán ${row.payment_method} (Sandbox)`,
+        note: 'Khách huỷ tại cổng thanh toán — đã hoàn kho.',
+        actor: user ? user.email : 'customer',
+      })
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      return res.status(400).json({ error: err.message })
+    }
+    notifyRestockSubscribers(touched)
+    const cancelled = hydrateOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id))
+    void sendOrderStatusEmail(cancelled, `Giao dịch ${row.payment_method} đã được huỷ và hoàn lại tồn kho.`)
+    return res.json(cancelled)
+  }
+
+  const txnId = `DEMO-${row.payment_method.toUpperCase()}-${Date.now().toString().slice(-6)}`
+  const outcome = finalizeGatewayOrder({
+    orderRow: row,
+    provider: `${row.payment_method} (Sandbox)`,
+    txnId,
+    amount: row.total,
+    actor: user ? user.email : 'sandbox',
+  })
+  if (!outcome.ok) return res.status(400).json({ error: 'Không thể hoàn tất thanh toán.' })
+  res.json(outcome.order)
 })
 
 // ---------- Contact & Newsletter ----------

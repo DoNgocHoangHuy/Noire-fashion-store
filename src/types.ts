@@ -105,6 +105,13 @@ export interface OrderEvent {
   createdAt: string
 }
 
+export interface PaymentGatewayInfo {
+  provider: 'VNPay' | 'MoMo'
+  mode: 'live' | 'sandbox'
+  payUrl?: string | null
+  note?: string
+}
+
 export interface Order {
   id: string
   code: string
@@ -131,6 +138,7 @@ export interface Order {
   items: OrderItem[]
   events?: OrderEvent[]
   vietQr?: VietQrInfo
+  paymentGateway?: PaymentGatewayInfo
 }
 
 export interface ShippingQuote {
