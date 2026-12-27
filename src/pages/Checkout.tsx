@@ -6,7 +6,7 @@ import { apiRequest, formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
 import { VN_PROVINCES } from '../data/vnProvinces'
-import type { Order } from '../types'
+import type { Order, ShippingQuote } from '../types'
 
 const PENDING_QR_KEY = 'noire.pending_qr_order'
 
@@ -105,10 +105,36 @@ export function Checkout() {
   const [activeOrder, setActiveOrder] = useState<Order | null>(null)
   const [paymentToken, setPaymentToken] = useState<string | undefined>(undefined)
   const [secondsLeft, setSecondsLeft] = useState(0)
+  const [shippingQuote, setShippingQuote] = useState<ShippingQuote | null>(null)
 
   const resolvedRows = cart
     .map((item) => ({ item, prod: products.find((p) => p.id === item.productId) }))
     .filter((r): r is { item: (typeof cart)[number]; prod: NonNullable<(typeof products)[number]> } => Boolean(r.prod))
+  const totalCartItems = resolvedRows.reduce((s, r) => s + r.item.quantity, 0)
+
+  // Fetch live address-based shipping quote from server (GHN / GHTK / Quảng Ngãi zone matrix)
+  useEffect(() => {
+    let active = true
+    const timer = window.setTimeout(() => {
+      apiRequest<ShippingQuote>('/api/shipping/quote', {
+        method: 'POST',
+        body: JSON.stringify({
+          city,
+          district: district.trim() || street.trim(),
+          subtotal: cartSubtotal,
+          itemCount: Math.max(1, totalCartItems),
+        }),
+      })
+        .then((q) => {
+          if (active) setShippingQuote(q)
+        })
+        .catch(() => { /* keep previous or fallback quote */ })
+    }, 180)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [city, district, street, cartSubtotal, totalCartItems])
 
   // Auto-fill checkout fields when user profile loads (smart split avoids duplicating district/ward)
   useEffect(() => {
@@ -277,7 +303,9 @@ export function Checkout() {
     }
   }, [activeOrder, paymentToken, reloadCatalog, reloadMyOrders, notify])
 
-  const shippingFee = cartSubtotal >= 2000000 || cartSubtotal === 0 ? 0 : 45000
+  const shippingFee = shippingQuote
+    ? shippingQuote.fee
+    : (cartSubtotal >= 2000000 || cartSubtotal === 0 ? 0 : 28000)
   const grandTotal = Math.max(0, cartSubtotal - discountAmount + shippingFee)
 
   function copyValue(key: string, text: string) {
@@ -393,6 +421,7 @@ export function Checkout() {
         customerEmail: email.trim(),
         customerPhone: phone.trim(),
         address: fullAddress,
+        district: district.trim(),
         city,
         paymentMethod,
         promoCode: finalPromo,
@@ -1000,9 +1029,23 @@ export function Checkout() {
                     <span className="num">-{formatVnd(discountAmount)}</span>
                   </div>
                 )}
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span className="muted">Vận chuyển</span>
-                  <span className="num">{shippingFee === 0 ? 'Miễn phí' : formatVnd(shippingFee)}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <div>
+                    <span className="muted">Vận chuyển</span>
+                    {shippingQuote && (
+                      <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                        {shippingQuote.carrier} · {shippingQuote.estimatedDays}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <span className="num">{shippingFee === 0 ? 'Miễn phí' : formatVnd(shippingFee)}</span>
+                    {shippingQuote && shippingQuote.freeShipApplied && shippingQuote.baseFee > 0 && (
+                      <div className="muted num" style={{ fontSize: 11, textDecoration: 'line-through' }}>
+                        {formatVnd(shippingQuote.baseFee)}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 10, borderTop: '1px solid var(--line)', fontSize: 18, fontWeight: 600 }}>
                   <span>Tổng thanh toán</span>

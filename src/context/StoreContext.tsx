@@ -56,6 +56,7 @@ interface StoreContextValue {
     customerEmail: string
     customerPhone: string
     address: string
+    district?: string
     city: string
     paymentMethod: Order['paymentMethod']
     promoCode?: string
@@ -386,6 +387,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     customerEmail: string
     customerPhone: string
     address: string
+    district?: string
     city: string
     paymentMethod: Order['paymentMethod']
     promoCode?: string

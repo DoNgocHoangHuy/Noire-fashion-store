@@ -30,6 +30,7 @@ import {
   sendPasswordResetEmail,
   sendRestockAlertEmail,
 } from './mailer.js'
+import { calculateShippingQuote } from './shipping.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -750,6 +751,13 @@ app.post('/api/discounts/validate', (req, res) => {
   res.json(evaluateDiscount(code, Number(subtotal) || 0))
 })
 
+// ---------- Shipping Quote (C3: GHN / GHTK / Quảng Ngãi Zone Matrix) ----------
+app.post('/api/shipping/quote', async (req, res) => {
+  const { city = 'Quảng Ngãi', district = '', subtotal = 0, itemCount = 1 } = req.body || {}
+  const quote = await calculateShippingQuote({ city, district, subtotal, itemCount })
+  res.json(quote)
+})
+
 // ---------- Orders ----------
 // SECURITY: Only return orders belonging to the authenticated user_id (never leak guest orders by email!)
 app.get('/api/orders/mine', requireAuth, (req, res) => {
@@ -902,11 +910,11 @@ app.get('/api/orders/:id', (req, res) => {
   res.json(hydrated)
 })
 
-app.post('/api/orders', (req, res) => {
+app.post('/api/orders', async (req, res) => {
   expireOverdueQrOrders()
   const user = getAuthUser(req)
   const {
-    customerName, customerEmail, customerPhone, address, city,
+    customerName, customerEmail, customerPhone, address, district = '', city,
     paymentMethod, promoCode, deliverySlot, giftWrap, cardLast4, items,
   } = req.body || {}
   if (!customerName || !String(customerName).trim() || !customerEmail || !customerPhone || !address || !String(address).trim() || !Array.isArray(items) || items.length === 0) {
@@ -919,7 +927,7 @@ app.post('/api/orders', (req, res) => {
     return res.status(400).json({ error: 'Số điện thoại nhận hàng không hợp lệ (số di động hoặc máy bàn Việt Nam).' })
   }
 
-  const method = ['COD', 'BankTransfer', 'Card'].includes(paymentMethod) ? paymentMethod : 'COD'
+  const method = ['COD', 'BankTransfer', 'Card', 'VNPay', 'MoMo'].includes(paymentMethod) ? paymentMethod : 'COD'
   if (method === 'Card') {
     if (!ALLOW_DEMO_PAYMENT) {
       return res.status(400).json({ error: 'Thanh toán thẻ trực tuyến chưa được kích hoạt trong môi trường thực tế.' })
@@ -928,6 +936,22 @@ app.post('/api/orders', (req, res) => {
       return res.status(400).json({ error: 'Thông tin thẻ thanh toán không hợp lệ.' })
     }
   }
+
+  // Compute shipping quote BEFORE opening SQLite transaction (never hold BEGIN across async I/O)
+  let estSubtotal = 0
+  let estItemCount = 0
+  for (const reqItem of items) {
+    const pRow = db.prepare('SELECT price FROM products WHERE id = ?').get(reqItem.productId)
+    const qty = Math.max(1, Math.trunc(Number(reqItem.quantity) || 1))
+    if (pRow) estSubtotal += Number(pRow.price) * qty
+    estItemCount += qty
+  }
+  const shippingQuote = await calculateShippingQuote({
+    city: String(city || 'Quảng Ngãi').trim(),
+    district: String(district || address || '').trim(),
+    subtotal: estSubtotal,
+    itemCount: estItemCount,
+  })
 
   try {
     db.exec('BEGIN')
@@ -992,7 +1016,7 @@ app.post('/api/orders', (req, res) => {
       throw new Error(promoCheck.error)
     }
     const { discount, amount: discountAmount } = promoCheck
-    const shippingFee = subtotal >= 2000000 ? 0 : 45000
+    const shippingFee = subtotal >= shippingQuote.freeShipThreshold ? 0 : shippingQuote.baseFee
     const total = Math.max(0, subtotal - discountAmount + shippingFee)
 
     const orderId = `ord-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
@@ -1000,7 +1024,7 @@ app.post('/api/orders', (req, res) => {
     const createdAt = new Date().toISOString()
     const paymentToken = crypto.randomBytes(24).toString('hex')
 
-    const paymentStatus = method === 'Card' ? 'Paid' : method === 'BankTransfer' ? 'Unpaid' : 'COD'
+    const paymentStatus = method === 'Card' ? 'Paid' : (method === 'BankTransfer' || method === 'VNPay' || method === 'MoMo') ? 'Unpaid' : 'COD'
     const initialStatus = method === 'Card' ? 'Processing' : 'Pending'
     const transactionId = method === 'Card'
       ? `DEMO-CARD-${String(cardLast4).trim()}-${Date.now().toString().slice(-5)}`
@@ -1009,15 +1033,15 @@ app.post('/api/orders', (req, res) => {
     db.prepare(`
       INSERT INTO orders (
         id, code, user_id, customer_name, customer_email, customer_phone, address, city,
-        payment_method, payment_status, transaction_id, payment_token, delivery_slot, gift_wrap,
+        payment_method, payment_status, transaction_id, payment_token, shipping_carrier, delivery_slot, gift_wrap,
         subtotal, discount_amount, shipping_fee, total, promo_code, status, created_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       orderId, orderCode, user?.id ?? null,
       String(customerName).trim().slice(0, 120), String(customerEmail).trim().slice(0, 160), String(customerPhone).trim().slice(0, 30),
       String(address).trim().slice(0, 240), String(city || 'Quảng Ngãi').trim().slice(0, 80),
-      method, paymentStatus, transactionId, paymentToken,
+      method, paymentStatus, transactionId, paymentToken, shippingQuote.carrier,
       String(deliverySlot || 'Sáng (08:30 – 12:00)').slice(0, 80), giftWrap ? 1 : 0,
       subtotal, discountAmount, shippingFee, total, discount?.code ?? null, initialStatus, createdAt,
     )

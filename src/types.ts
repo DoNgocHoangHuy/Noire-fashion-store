@@ -133,6 +133,18 @@ export interface Order {
   vietQr?: VietQrInfo
 }
 
+export interface ShippingQuote {
+  fee: number
+  baseFee: number
+  freeShipApplied: boolean
+  freeShipThreshold: number
+  carrier: string
+  zoneLabel: string
+  estimatedDays: string
+  weightGrams: number
+  source: 'ghtk' | 'ghn' | 'zone-table' | string
+}
+
 export interface DiscountCode {
   id: string
   code: string

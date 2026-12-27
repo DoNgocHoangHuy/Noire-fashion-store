@@ -981,4 +981,81 @@ describe('NOIRÉ Core Backend Suite (Group A + F1)', () => {
     assert.equal(paidO2.status, 'Processing')
     assert.equal(paidO2.transaction_id, 'CASSO-CAS-7788')
   })
+
+  it('C3: calculates dynamic shipping fees by province/district from Quang Ngai & applies free-ship threshold', async () => {
+    process.env.NOIRE_SHIPPING_MODE = 'offline'
+
+    const qLocal = (await api('/api/shipping/quote', {
+      method: 'POST',
+      body: JSON.stringify({ city: 'Quảng Ngãi', district: 'TP. Quảng Ngãi', subtotal: 1450000, itemCount: 1 }),
+    })).body
+    assert.equal(qLocal.fee, 18000)
+
+    const qCentral = (await api('/api/shipping/quote', {
+      method: 'POST',
+      body: JSON.stringify({ city: 'Đà Nẵng', district: 'Hải Châu', subtotal: 1450000, itemCount: 1 }),
+    })).body
+    assert.equal(qCentral.fee, 32000)
+
+    const qHcm = (await api('/api/shipping/quote', {
+      method: 'POST',
+      body: JSON.stringify({ city: 'TP. Hồ Chí Minh', district: 'Quận 1', subtotal: 1450000, itemCount: 1 }),
+    })).body
+    assert.equal(qHcm.fee, 38000)
+
+    const qRemote = (await api('/api/shipping/quote', {
+      method: 'POST',
+      body: JSON.stringify({ city: 'Hà Giang', district: 'TP. Hà Giang', subtotal: 1450000, itemCount: 1 }),
+    })).body
+    assert.equal(qRemote.fee, 48000)
+
+    const qFree = (await api('/api/shipping/quote', {
+      method: 'POST',
+      body: JSON.stringify({ city: 'Hà Giang', district: 'TP. Hà Giang', subtotal: 2500000, itemCount: 1 }),
+    })).body
+    assert.equal(qFree.fee, 0)
+    assert.equal(qFree.freeShipApplied, true)
+
+    // Verify POST /api/orders applies exact dynamic province fee (p-01 price is 1,450,000 < 2,000,000)
+    const prod = (await api('/api/products/p-01')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 5 }),
+    })
+
+    const ordQn = (await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Khách Quảng Ngãi',
+        customerEmail: 'qn.ship@example.com',
+        customerPhone: '0915111222',
+        address: '128 Quang Trung',
+        district: 'TP. Quảng Ngãi',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'COD',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })).body
+    assert.equal(ordQn.shippingFee, 18000)
+    assert.equal(ordQn.total, prod.price + 18000)
+
+    const ordHcm = (await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerName: 'Khách Sài Gòn',
+        customerEmail: 'hcm.ship@example.com',
+        customerPhone: '0915333444',
+        address: '214 Pasteur, Quận 3',
+        district: 'Quận 3',
+        city: 'TP. Hồ Chí Minh',
+        paymentMethod: 'COD',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })).body
+    assert.equal(ordHcm.shippingFee, 38000)
+    assert.equal(ordHcm.total, prod.price + 38000)
+  })
 })
