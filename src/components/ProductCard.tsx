@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Heart } from 'lucide-react'
+import { Heart, Scale } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
@@ -30,9 +30,10 @@ export function ProductCard({
   index?: number
   activeColorGroup?: string
 }) {
-  const { wishlist, toggleWishlist, addToCart } = useStore()
+  const { wishlist, toggleWishlist, addToCart, compareIds, toggleCompare } = useStore()
   const [selectedColorIdx, setSelectedColorIdx] = useState(0)
   const [hovered, setHovered] = useState(false)
+  const isCompared = compareIds.includes(product.id)
 
   useEffect(() => {
     if (!activeColorGroup) {
@@ -155,6 +156,29 @@ export function ProductCard({
             <span className="prod-price">{formatVnd(product.price)}</span>
             {product.compareAtPrice && <span className="prod-compare">{formatVnd(product.compareAtPrice)}</span>}
           </div>
+          <button
+            type="button"
+            onClick={() => toggleCompare(product.id)}
+            aria-label={isCompared ? `Bỏ so sánh ${product.name}` : `So sánh ${product.name}`}
+            title={isCompared ? 'Đang trong bảng so sánh' : 'Thêm vào so sánh chất liệu & giá'}
+            style={{
+              border: `1px solid ${isCompared ? 'var(--champagne)' : 'var(--line-strong)'}`,
+              background: isCompared ? 'rgba(180,154,112,0.16)' : 'transparent',
+              color: isCompared ? 'var(--champagne-dark)' : 'var(--stone)',
+              borderRadius: 999,
+              padding: '3px 8px',
+              fontSize: 11,
+              fontWeight: 500,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              flexShrink: 0,
+            }}
+          >
+            <Scale size={11} />
+            <span>{isCompared ? 'Đã chọn' : 'So sánh'}</span>
+          </button>
         </div>
       </div>
     </motion.article>

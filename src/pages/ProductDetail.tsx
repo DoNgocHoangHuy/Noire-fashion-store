@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Bell, ChevronDown, Heart, Minus, Plus, Ruler, ShieldCheck, ShoppingBag, Star, Truck, X, ZoomIn } from 'lucide-react'
+import { Bell, ChevronDown, Heart, Minus, Plus, Ruler, Scale, ShieldCheck, ShoppingBag, Star, Truck, X, ZoomIn } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
 import { CompleteTheLook } from '../components/CompleteTheLook'
 import { MediaPlaceholder } from '../components/MediaBox'
@@ -16,7 +16,7 @@ import { useFocusTrap } from '../utils/useFocusTrap'
 
 export function ProductDetail() {
   const { slug } = useParams()
-  const { products, currentUser, addToCart, wishlist, toggleWishlist, notify } = useStore()
+  const { products, currentUser, addToCart, wishlist, toggleWishlist, compareIds, toggleCompare, notify } = useStore()
 
   const cached = products.find((p) => p.slug === slug) ?? null
   const [product, setProduct] = useState<Product | null>(cached)
@@ -397,7 +397,7 @@ export function ProductDetail() {
               )}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 10 }}>
               <button type="button" className="btn-lux full" disabled={variantStock <= 0} onClick={handleAddCurrent}>
                 <ShoppingBag size={16} /> {variantStock <= 0 ? 'Tạm hết cỡ này' : 'Thêm vào giỏ hàng'}
               </button>
@@ -407,8 +407,25 @@ export function ProductDetail() {
                 style={{ width: 50, padding: 0 }}
                 onClick={() => void toggleWishlist(product.id)}
                 aria-label="Lưu yêu thích"
+                title="Lưu yêu thích"
               >
                 <Heart size={18} fill={isWished ? 'currentColor' : 'none'} />
+              </button>
+              <button
+                type="button"
+                className="btn-lux outline"
+                style={{
+                  width: 50,
+                  padding: 0,
+                  borderColor: compareIds.includes(product.id) ? 'var(--champagne)' : undefined,
+                  background: compareIds.includes(product.id) ? 'rgba(180,154,112,0.14)' : undefined,
+                  color: compareIds.includes(product.id) ? 'var(--champagne-dark)' : undefined,
+                }}
+                onClick={() => toggleCompare(product.id)}
+                aria-label={compareIds.includes(product.id) ? 'Bỏ khỏi bảng so sánh' : 'Thêm vào bảng so sánh'}
+                title={compareIds.includes(product.id) ? 'Đang so sánh (bấm để bỏ)' : 'So sánh chất liệu, giá & kích cỡ'}
+              >
+                <Scale size={17} />
               </button>
             </div>
 

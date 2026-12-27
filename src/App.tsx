@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CartDrawer } from './components/CartDrawer'
+import { CompareBar } from './components/CompareBar'
 import { Footer } from './components/Footer'
 import { Header } from './components/Header'
 import { SearchOverlay } from './components/SearchOverlay'
@@ -118,6 +119,7 @@ export default function App() {
       </main>
 
       {!isAdmin && <Footer />}
+      {!isAdmin && <CompareBar />}
       <ToastStack />
     </>
   )

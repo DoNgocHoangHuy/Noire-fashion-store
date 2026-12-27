@@ -16,14 +16,17 @@ interface StoreContextValue {
   loadingProducts: boolean
   cart: CartItem[]
   wishlist: string[]
+  compareIds: string[]
   myOrders: Order[]
   currentUser: UserProfile | null
   cartOpen: boolean
   searchOpen: boolean
+  compareOpen: boolean
   toasts: ToastMessage[]
 
   setCartOpen: (open: boolean) => void
   setSearchOpen: (open: boolean) => void
+  setCompareOpen: (open: boolean) => void
   notify: (text: string, tone?: ToastMessage['tone']) => void
   reloadCatalog: () => Promise<void>
   reloadMyOrders: () => Promise<void>
@@ -37,6 +40,8 @@ interface StoreContextValue {
   cartSubtotal: number
 
   toggleWishlist: (productId: string) => Promise<void>
+  toggleCompare: (productId: string) => void
+  clearCompare: () => void
 
   login: (email: string, password: string) => Promise<UserProfile>
   register: (payload: { fullName: string; email: string; phone: string; password: string }) => Promise<UserProfile>
@@ -73,22 +78,42 @@ function loadCart(): CartItem[] {
   }
 }
 
+function loadCompare(): string[] {
+  try {
+    const raw = sessionStorage.getItem('noire.compare.v1')
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string').slice(0, 3) : []
+  } catch {
+    return []
+  }
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<CategoryInfo[]>([])
   const [loadingProducts, setLoadingProducts] = useState(true)
   const [cart, setCart] = useState<CartItem[]>(loadCart)
   const [wishlist, setWishlist] = useState<string[]>([])
+  const [compareIds, setCompareIds] = useState<string[]>(loadCompare)
   const [myOrders, setMyOrders] = useState<Order[]>([])
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
 
   const [cartOpen, setCartOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
 
   useEffect(() => {
     localStorage.setItem('noire.cart.v2', JSON.stringify(cart))
   }, [cart])
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('noire.compare.v1', JSON.stringify(compareIds))
+    } catch {
+      // ignore
+    }
+  }, [compareIds])
 
   const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'default') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
@@ -156,12 +181,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [reloadCatalog, reloadMyOrders, reloadWishlist])
 
-  // Auto-prune orphaned cart items (e.g., deleted by Admin) once catalog finishes loading
+  // Auto-prune orphaned cart & compare items (e.g., deleted by Admin) once catalog finishes loading
   useEffect(() => {
     if (loadingProducts || products.length === 0) return
     const validIds = new Set(products.map((p) => p.id))
     setCart((prev) => {
       const next = prev.filter((item) => validIds.has(item.productId))
+      return next.length === prev.length ? prev : next
+    })
+    setCompareIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id))
       return next.length === prev.length ? prev : next
     })
   }, [loadingProducts, products])
@@ -244,6 +273,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const p = products.find((x) => x.id === item.productId)
     return sum + (p ? p.price * item.quantity : 0)
   }, 0)
+
+  function toggleCompare(productId: string) {
+    const prod = products.find((p) => p.id === productId)
+    if (!prod) return
+    if (compareIds.includes(productId)) {
+      const next = compareIds.filter((id) => id !== productId)
+      setCompareIds(next)
+      if (next.length === 0) setCompareOpen(false)
+      notify(`Đã bỏ "${prod.name}" khỏi danh sách so sánh.`)
+      return
+    }
+    if (compareIds.length >= 3) {
+      notify('Bạn chỉ có thể so sánh tối đa 3 thiết kế cùng lúc. Hãy bỏ bớt 1 mẫu trước.', 'error')
+      return
+    }
+    setCompareIds((prev) => [...prev, productId])
+    notify(`Đã thêm "${prod.name}" vào bảng so sánh (${compareIds.length + 1}/3).`, 'gold')
+  }
+
+  function clearCompare() {
+    setCompareIds([])
+    setCompareOpen(false)
+  }
 
   async function toggleWishlist(productId: string) {
     if (!currentUser) {
@@ -392,13 +444,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loadingProducts,
         cart,
         wishlist,
+        compareIds,
         myOrders,
         currentUser,
         cartOpen,
         searchOpen,
+        compareOpen,
         toasts,
         setCartOpen,
         setSearchOpen,
+        setCompareOpen,
         notify,
         reloadCatalog,
         reloadMyOrders,
@@ -410,6 +465,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         cartCount,
         cartSubtotal,
         toggleWishlist,
+        toggleCompare,
+        clearCompare,
         login,
         register,
         forgotPassword,
