@@ -11,6 +11,7 @@ import { ProductSizeAdvisor } from '../components/ProductSizeAdvisor'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
 import { getColorTotalStock, getProductVariantStock, pickFirstInStockSize } from '../utils/inventory'
+import { getRecentlyViewedIds, recordRecentlyViewed } from '../utils/recentlyViewed'
 import { useFocusTrap } from '../utils/useFocusTrap'
 
 export function ProductDetail() {
@@ -31,6 +32,13 @@ export function ProductDetail() {
   const [restockEmail, setRestockEmail] = useState(currentUser?.email ?? '')
   const [restockSubmitting, setRestockSubmitting] = useState(false)
   const [restockDoneKey, setRestockDoneKey] = useState<string | null>(null)
+  const [recentIds, setRecentIds] = useState<string[]>(() => getRecentlyViewedIds())
+
+  useEffect(() => {
+    if (product?.id) {
+      setRecentIds(recordRecentlyViewed(product.id))
+    }
+  }, [product?.id])
 
   useEffect(() => {
     if (currentUser?.email) {
@@ -185,6 +193,11 @@ export function ProductDetail() {
 
   const related = products.filter((p) => p.id !== product.id && p.category === product.category).slice(0, 4)
   const fallbackRelated = related.length >= 2 ? related : products.filter((p) => p.id !== product.id).slice(0, 4)
+  const recentlyViewed = recentIds
+    .filter((id) => id !== product.id)
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is Product => Boolean(p))
+    .slice(0, 4)
 
   return (
     <div className="page-offset page-detail-pad" style={{ paddingBottom: 92 }}>
@@ -523,6 +536,22 @@ export function ProductDetail() {
             ))}
           </div>
         </section>
+
+        {recentlyViewed.length > 0 && (
+          <section style={{ marginTop: 72, paddingTop: 52, borderTop: '1px solid var(--line)' }}>
+            <div className="section-head" style={{ marginBottom: 24 }}>
+              <div>
+                <span className="eyebrow">Lịch sử duyệt xem</span>
+                <h2 className="section-title" style={{ marginTop: 4 }}>Sản phẩm bạn vừa xem</h2>
+              </div>
+            </div>
+            <div className="product-grid">
+              {recentlyViewed.map((p, i) => (
+                <ProductCard key={p.id} product={p} index={i} />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Mobile Sticky Add-to-Cart Bar */}

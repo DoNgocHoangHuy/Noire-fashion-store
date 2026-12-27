@@ -6,6 +6,7 @@ import { apiRequest } from '../api'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 import type { CategorySlug, Product } from '../types'
+import { getRecentlyViewedIds } from '../utils/recentlyViewed'
 
 const PRICE_RANGES = [
   { id: 'all', label: 'Tất cả mức giá', min: '', max: '' },
@@ -502,6 +503,29 @@ export function Shop() {
               )}
             </div>
           </div>
+
+          {(() => {
+            const recentProducts = getRecentlyViewedIds()
+              .map((id) => allProducts.find((p) => p.id === id))
+              .filter((p): p is Product => Boolean(p))
+              .slice(0, 4)
+            if (recentProducts.length === 0) return null
+            return (
+              <section style={{ marginTop: 76, paddingTop: 52, borderTop: '1px solid var(--line)' }}>
+                <div className="section-head" style={{ marginBottom: 24 }}>
+                  <div>
+                    <span className="eyebrow">Tiếp tục hành trình</span>
+                    <h2 className="section-title" style={{ marginTop: 4 }}>Sản phẩm bạn vừa xem</h2>
+                  </div>
+                </div>
+                <div className="product-grid">
+                  {recentProducts.map((p, i) => (
+                    <ProductCard key={p.id} product={p} index={i} />
+                  ))}
+                </div>
+              </section>
+            )
+          })()}
         </div>
       </div>
     </div>
