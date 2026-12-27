@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ChevronDown, Heart, Minus, Plus, Ruler, ShieldCheck, ShoppingBag, Star, Truck, X, ZoomIn } from 'lucide-react'
+import { Bell, ChevronDown, Heart, Minus, Plus, Ruler, ShieldCheck, ShoppingBag, Star, Truck, X, ZoomIn } from 'lucide-react'
 import { apiRequest, formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
@@ -12,7 +13,7 @@ import { useFocusTrap } from '../utils/useFocusTrap'
 
 export function ProductDetail() {
   const { slug } = useParams()
-  const { products, addToCart, wishlist, toggleWishlist } = useStore()
+  const { products, currentUser, addToCart, wishlist, toggleWishlist, notify } = useStore()
 
   const cached = products.find((p) => p.slug === slug) ?? null
   const [product, setProduct] = useState<Product | null>(cached)
@@ -25,6 +26,15 @@ export function ProductDetail() {
   const [openAcc, setOpenAcc] = useState<'material' | 'care' | 'shipping' | null>('material')
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false)
   const [zoomOpen, setZoomOpen] = useState(false)
+  const [restockEmail, setRestockEmail] = useState(currentUser?.email ?? '')
+  const [restockSubmitting, setRestockSubmitting] = useState(false)
+  const [restockDoneKey, setRestockDoneKey] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (currentUser?.email) {
+      setRestockEmail((prev) => prev || currentUser.email)
+    }
+  }, [currentUser?.email])
 
   const sizeModalRef = useRef<HTMLDivElement>(null)
   const zoomModalRef = useRef<HTMLDivElement>(null)
@@ -147,6 +157,28 @@ export function ProductDetail() {
   function handleAddCurrent() {
     if (!product || variantStock <= 0) return
     addToCart(product.id, selectedSize, activeColorName, activeVariant?.image || '', Math.min(qty, variantStock))
+  }
+
+  async function handleRestockSubscribe(e: FormEvent) {
+    e.preventDefault()
+    if (!product || !restockEmail.trim()) return
+    setRestockSubmitting(true)
+    try {
+      const res = await apiRequest<{ message: string }>(`/api/products/${encodeURIComponent(product.id)}/restock-alert`, {
+        method: 'POST',
+        body: JSON.stringify({
+          color: activeColorName,
+          size: selectedSize,
+          email: restockEmail.trim(),
+        }),
+      })
+      setRestockDoneKey(`${product.id}__${activeColorName}__${selectedSize}`)
+      notify(res.message, 'gold')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể đăng ký thông báo có hàng.', 'error')
+    } finally {
+      setRestockSubmitting(false)
+    }
   }
 
   const related = products.filter((p) => p.id !== product.id && p.category === product.category).slice(0, 4)
@@ -296,10 +328,13 @@ export function ProductDetail() {
                     <button
                       key={s}
                       type="button"
-                      disabled={soldOut}
                       className={`size-chip${selectedSize === s ? ' active' : ''}`}
-                      title={soldOut ? `Tạm hết hàng cỡ ${s} (${activeColorName})` : `Còn ${szStock} sản phẩm`}
-                      style={soldOut ? { opacity: 0.38, textDecoration: 'line-through', cursor: 'not-allowed' } : undefined}
+                      title={soldOut ? `Tạm hết hàng cỡ ${s} (${activeColorName}) — bấm để nhận thông báo khi có hàng lại` : `Còn ${szStock} sản phẩm`}
+                      style={
+                        soldOut
+                          ? { opacity: selectedSize === s ? 0.85 : 0.48, textDecoration: 'line-through' }
+                          : undefined
+                      }
                       onClick={() => handleSelectSize(s)}
                     >
                       {s}
@@ -355,6 +390,45 @@ export function ProductDetail() {
                 <Heart size={18} fill={isWished ? 'currentColor' : 'none'} />
               </button>
             </div>
+
+            {variantStock <= 0 && (
+              <form
+                onSubmit={(e) => void handleRestockSubscribe(e)}
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  background: 'var(--ivory-soft)',
+                  border: '1px solid var(--line-strong)',
+                  display: 'grid',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 600 }}>
+                  <Bell size={15} color="#785f36" />
+                  <span>Nhận email ngay khi có hàng lại ({activeColorName} · Cỡ {selectedSize})</span>
+                </div>
+                {restockDoneKey === `${product.id}__${activeColorName}__${selectedSize}` ? (
+                  <div style={{ fontSize: 13, color: '#166534' }}>
+                    Đã đăng ký! Hệ thống sẽ tự động gửi email tới <strong>{restockEmail}</strong> ngay khi phiên bản này được nhập lại kho.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input
+                      type="email"
+                      required
+                      value={restockEmail}
+                      onChange={(e) => setRestockEmail(e.target.value)}
+                      placeholder="Nhập email của bạn..."
+                      aria-label="Email nhận thông báo có hàng lại"
+                      style={{ flex: 1, minWidth: 180, height: 40, padding: '0 12px', borderRadius: 8, border: '1px solid var(--line-strong)', background: '#fff' }}
+                    />
+                    <button type="submit" className="btn-lux sm" disabled={restockSubmitting} style={{ height: 40 }}>
+                      {restockSubmitting ? 'Đang lưu…' : 'Báo khi có hàng'}
+                    </button>
+                  </div>
+                )}
+              </form>
+            )}
 
             <div className="detail-trust-row">
               <span className="detail-trust-item">

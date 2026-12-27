@@ -156,6 +156,19 @@ db.exec(`
     UNIQUE(product_id, user_id)
   );
 
+  CREATE TABLE IF NOT EXISTS restock_subscriptions (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    color_name TEXT NOT NULL,
+    size TEXT NOT NULL,
+    email TEXT NOT NULL,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    notified_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_restock_lookup
+    ON restock_subscriptions (product_id, color_name, size, notified_at);
+
   CREATE TABLE IF NOT EXISTS discounts (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,

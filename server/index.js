@@ -27,6 +27,7 @@ import {
   sendOrderConfirmationEmail,
   sendOrderStatusEmail,
   sendPasswordResetEmail,
+  sendRestockAlertEmail,
 } from './mailer.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -587,6 +588,111 @@ app.delete('/api/admin/reviews/:id', requireAdmin, (req, res) => {
   res.json({ ok: true })
 })
 
+// ---------- Back-in-Stock Alerts (B6: Powered by A1 Variant Stock + A3 Mailer) ----------
+function notifyRestockSubscribers(productIds) {
+  const ids = Array.from(new Set((Array.isArray(productIds) ? productIds : [productIds]).filter(Boolean)))
+  if (ids.length === 0) return 0
+
+  let notified = 0
+  const now = new Date().toISOString()
+  for (const pid of ids) {
+    const prod = db.prepare('SELECT id, name, slug, price FROM products WHERE id = ?').get(pid)
+    if (!prod) continue
+    const pendingSubs = db
+      .prepare(`
+        SELECT rs.id, rs.email, rs.color_name, rs.size
+        FROM restock_subscriptions rs
+        JOIN product_variant_stocks pvs
+          ON pvs.product_id = rs.product_id
+         AND pvs.color_name = rs.color_name
+         AND pvs.size = rs.size
+        WHERE rs.product_id = ? AND rs.notified_at IS NULL AND pvs.stock > 0
+      `)
+      .all(pid)
+
+    const markSent = db.prepare('UPDATE restock_subscriptions SET notified_at = ? WHERE id = ? AND notified_at IS NULL')
+    for (const sub of pendingSubs) {
+      const upd = markSent.run(now, sub.id)
+      if (!upd.changes) continue
+      notified += 1
+      void sendRestockAlertEmail({
+        to: sub.email,
+        productName: prod.name,
+        productSlug: prod.slug,
+        colorName: sub.color_name,
+        size: sub.size,
+        price: prod.price,
+      })
+    }
+  }
+  return notified
+}
+
+app.post('/api/products/:id/restock-alert', (req, res) => {
+  const ip = getClientIp(req)
+  const limit = hitRateLimit('restock:ip', ip, 12, AUTH_WINDOW_MS)
+  if (limit.blocked) {
+    return res.status(429).json({ error: 'Bạn đã gửi quá nhiều yêu cầu đăng ký. Vui lòng thử lại sau 15 phút.' })
+  }
+
+  const pRow = db.prepare('SELECT id, name, sizes_json FROM products WHERE id = ? OR slug = ?').get(req.params.id, req.params.id)
+  if (!pRow) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' })
+
+  const user = getAuthUser(req)
+  const color = String(req.body?.color || '').trim()
+  const size = String(req.body?.size || '').trim()
+  const email = String(req.body?.email || user?.email || '').trim().toLowerCase()
+
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'Vui lòng nhập địa chỉ email hợp lệ.' })
+  }
+
+  let allowedSizes = []
+  try { allowedSizes = JSON.parse(pRow.sizes_json || '[]') } catch { allowedSizes = [] }
+  if (!size || !allowedSizes.includes(size)) {
+    return res.status(400).json({ error: 'Kích cỡ không hợp lệ cho sản phẩm này.' })
+  }
+
+  const variant = db
+    .prepare('SELECT color_name FROM product_variants WHERE product_id = ? AND color_name = ?')
+    .get(pRow.id, color)
+  if (!variant) {
+    return res.status(400).json({ error: 'Màu sắc không tồn tại trên sản phẩm này.' })
+  }
+
+  const currentStock = getVariantStock(pRow.id, variant.color_name, size)
+  if (currentStock > 0) {
+    return res.status(400).json({ error: `Phiên bản ${variant.color_name} · cỡ ${size} hiện đang có sẵn (${currentStock} sản phẩm), bạn có thể đặt mua ngay.` })
+  }
+
+  const existing = db
+    .prepare(`
+      SELECT id FROM restock_subscriptions
+      WHERE product_id = ? AND color_name = ? AND size = ? AND email = ? AND notified_at IS NULL
+    `)
+    .get(pRow.id, variant.color_name, size, email)
+
+  if (existing) {
+    return res.json({
+      id: existing.id,
+      alreadySubscribed: true,
+      message: `Email ${email} đã đăng ký nhận thông báo khi ${variant.color_name} · cỡ ${size} có hàng trở lại.`,
+    })
+  }
+
+  const id = `rst-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
+  db.prepare(`
+    INSERT INTO restock_subscriptions (id, product_id, color_name, size, email, user_id, notified_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
+  `).run(id, pRow.id, variant.color_name, size, email, user?.id ?? null, new Date().toISOString())
+
+  res.status(201).json({
+    id,
+    alreadySubscribed: false,
+    message: `Đã đăng ký! Chúng tôi sẽ gửi email tới ${email} ngay khi ${variant.color_name} · cỡ ${size} có hàng lại.`,
+  })
+})
+
 // ---------- Wishlist ----------
 app.get('/api/wishlist', requireAuth, (req, res) => {
   const rows = db
@@ -702,6 +808,7 @@ function rollbackOrderToCancelled(existing) {
   if (existing.user_id) {
     recalculateUserTotalSpent(existing.user_id)
   }
+  return Array.from(touchedProducts)
 }
 
 // Automatically cancel unpaid QR BankTransfer orders older than QR_EXPIRY_MINUTES (default 15m) & restore variant stock
@@ -713,6 +820,7 @@ export function expireOverdueQrOrders(nowMs = Date.now()) {
     .all()
 
   const cancelledOrders = []
+  const restockedProductIds = []
   for (const row of pendingQrRows) {
     const createdMs = new Date(row.created_at).getTime()
     if (!Number.isFinite(createdMs) || createdMs + ttlMs > nowMs) continue
@@ -723,8 +831,9 @@ export function expireOverdueQrOrders(nowMs = Date.now()) {
         db.exec('ROLLBACK')
         continue
       }
-      rollbackOrderToCancelled(fresh)
+      const touched = rollbackOrderToCancelled(fresh)
       db.exec('COMMIT')
+      restockedProductIds.push(...touched)
       const cancelledRow = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
       cancelledOrders.push(hydrateOrder(cancelledRow))
     } catch {
@@ -732,6 +841,9 @@ export function expireOverdueQrOrders(nowMs = Date.now()) {
     }
   }
 
+  if (restockedProductIds.length > 0) {
+    notifyRestockSubscribers(restockedProductIds)
+  }
   for (const ord of cancelledOrders) {
     void sendOrderStatusEmail(
       ord,
@@ -1019,8 +1131,9 @@ app.post('/api/orders/:id/cancel-pending', (req, res) => {
 
   try {
     db.exec('BEGIN')
-    rollbackOrderToCancelled(row)
+    const touched = rollbackOrderToCancelled(row)
     db.exec('COMMIT')
+    notifyRestockSubscribers(touched)
     const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
     const hydrated = hydrateOrder(updated)
     void sendOrderStatusEmail(hydrated, 'Đơn hàng đã được huỷ theo yêu cầu của quý khách và hoàn lại tồn kho.')
@@ -1246,6 +1359,7 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
     }
     replaceProductVariantStocks(req.params.id, activeColors, sizes, nextStock, false)
     db.exec('COMMIT')
+    notifyRestockSubscribers(req.params.id)
     res.json(hydrateProduct(db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id)))
   } catch (err) {
     db.exec('ROLLBACK')
@@ -1327,6 +1441,7 @@ app.patch('/api/admin/products/:id/stock', requireAdmin, (req, res) => {
       }
     }
     db.exec('COMMIT')
+    notifyRestockSubscribers(existing.id)
     const row = db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id)
     res.json(hydrateProduct(row))
   } catch (err) {
@@ -1353,8 +1468,9 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
 
   try {
     db.exec('BEGIN')
+    let restockedIds = []
     if (existing.status !== 'Cancelled' && nextStatus === 'Cancelled') {
-      rollbackOrderToCancelled(existing)
+      restockedIds = rollbackOrderToCancelled(existing)
     } else if (existing.status === 'Cancelled' && nextStatus !== 'Cancelled') {
       const items = db.prepare('SELECT product_id, name, color, size, quantity FROM order_items WHERE order_id = ?').all(existing.id)
       const neededByVariant = new Map()
@@ -1402,6 +1518,7 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
       }
     }
     db.exec('COMMIT')
+    if (restockedIds.length > 0) notifyRestockSubscribers(restockedIds)
     const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(existing.id)
     const hydrated = hydrateOrder(row)
     if (nextStatus !== existing.status) {

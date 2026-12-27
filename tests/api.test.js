@@ -757,4 +757,66 @@ describe('NOIRÉ Core Backend Suite (Group A + F1)', () => {
     assert.equal(prodAfter.ratingAvg, 4)
     assert.equal(prodAfter.reviewCount, 1)
   })
+
+  it('B6: subscribes to out-of-stock variant and dispatches restock email automatically once restocked', async () => {
+    const prod = (await api('/api/products/p-06')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+
+    // 1. Set variant stock > 0 first -> subscribing must be rejected with 400
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 2 }),
+    })
+    const inStockSub = await api(`/api/products/${prod.id}/restock-alert`, {
+      method: 'POST',
+      body: JSON.stringify({ color, size, email: 'waitlist.b6@example.com' }),
+    })
+    assert.equal(inStockSub.status, 400)
+
+    // 2. Deplete variant to 0 -> subscribing succeeds (201), duplicate returns 200 idempotently
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 0 }),
+    })
+    const sub1 = await api(`/api/products/${prod.id}/restock-alert`, {
+      method: 'POST',
+      body: JSON.stringify({ color, size, email: 'waitlist.b6@example.com' }),
+    })
+    assert.equal(sub1.status, 201)
+    assert.equal(sub1.body.alreadySubscribed, false)
+
+    const sub2 = await api(`/api/products/${prod.id}/restock-alert`, {
+      method: 'POST',
+      body: JSON.stringify({ color, size, email: 'waitlist.b6@example.com' }),
+    })
+    assert.equal(sub2.status, 200)
+    assert.equal(sub2.body.alreadySubscribed, true)
+
+    // 3. Admin restocks variant -> restock_alert email is dispatched automatically once
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, delta: 3 }),
+    })
+    await new Promise((r) => setTimeout(r, 30))
+
+    const logs1 = (await api('/api/admin/emails', { headers: { Authorization: `Bearer ${adminToken}` } })).body.logs
+    const alerts1 = logs1.filter((l) => l.kind === 'restock_alert' && l.toEmail === 'waitlist.b6@example.com')
+    assert.equal(alerts1.length, 1)
+
+    // 4. Subsequent restock must NOT send a duplicate email
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, delta: 2 }),
+    })
+    await new Promise((r) => setTimeout(r, 30))
+
+    const logs2 = (await api('/api/admin/emails', { headers: { Authorization: `Bearer ${adminToken}` } })).body.logs
+    const alerts2 = logs2.filter((l) => l.kind === 'restock_alert' && l.toEmail === 'waitlist.b6@example.com')
+    assert.equal(alerts2.length, 1)
+  })
 })

@@ -340,3 +340,47 @@ export function sendOrderStatusEmail(order, reasonNote = '') {
     previewText: `Đơn ${order.code} → ${statusVi} (${payVi})${reasonNote ? ` · ${reasonNote}` : ''}`,
   })
 }
+
+export function sendRestockAlertEmail({ to, productName, productSlug, colorName, size, price }) {
+  const siteUrl = (process.env.SITE_URL || 'http://localhost:5174').replace(/\/$/, '')
+  const productUrl = `${siteUrl}/product/${encodeURIComponent(productSlug)}`
+  const subject = `[NOIRÉ] Đã có hàng lại: ${productName} (${colorName} · Cỡ ${size})`
+
+  const text = [
+    'Xin chào quý khách,',
+    '',
+    `Thiết kế bạn quan tâm tại NOIRÉ Men's Atelier vừa có hàng trở lại:`,
+    `- Sản phẩm: ${productName}`,
+    `- Phiên bản: ${colorName} · Cỡ ${size}`,
+    `- Giá bán: ${formatVnd(price)}`,
+    `- Xem và đặt ngay: ${productUrl}`,
+    '',
+    'Số lượng mỗi đợt về có giới hạn, quý khách có thể đặt sớm để giữ cỡ phù hợp.',
+  ].join('\n')
+
+  const html = wrapBrandedHtml({
+    eyebrow: 'Thông báo có hàng trở lại',
+    title: `${productName}`,
+    bodyHtml: `
+      <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#333;">Tin vui từ <strong>NOIRÉ Men's Atelier</strong> — phiên bản bạn đăng ký theo dõi vừa có hàng trở lại trong kho:</p>
+      <div style="padding:14px 16px;background:#f8f6f2;border-radius:10px;font-size:13.5px;line-height:1.7;margin-bottom:20px;">
+        <div><strong>Thiết kế:</strong> ${escapeHtml(productName)}</div>
+        <div><strong>Màu sắc &amp; Kích cỡ:</strong> ${escapeHtml(colorName)} · Cỡ ${escapeHtml(size)}</div>
+        <div><strong>Giá bán:</strong> ${formatVnd(price)}</div>
+      </div>
+      <div style="text-align:center;margin-bottom:14px;">
+        <a href="${escapeHtml(productUrl)}" style="display:inline-block;padding:12px 24px;border-radius:999px;background:#111111;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.06em;">XEM &amp; ĐẶT MUA NGAY</a>
+      </div>
+      <p style="margin:0;font-size:12.5px;color:#6c6a65;text-align:center;">Số lượng có hạn theo từng kích cỡ — email này được gửi theo yêu cầu đăng ký của bạn.</p>
+    `,
+  })
+
+  return dispatchEmail({
+    to,
+    subject,
+    kind: 'restock_alert',
+    text,
+    html,
+    previewText: `Báo có hàng lại: ${productName} (${colorName} · cỡ ${size}) tới ${to}`,
+  })
+}

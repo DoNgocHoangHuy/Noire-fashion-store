@@ -1205,7 +1205,9 @@ export function Admin() {
                                       ? 'Xác nhận đơn'
                                       : log.kind === 'order_status'
                                         ? 'Cập nhật đơn'
-                                        : log.kind}
+                                        : log.kind === 'restock_alert'
+                                          ? 'Báo có hàng'
+                                          : log.kind}
                                 </span>
                               </td>
                               <td style={{ fontSize: 13 }}>{log.toEmail}</td>
