@@ -194,6 +194,23 @@ db.exec(`
     UNIQUE(provider, external_id)
   );
 
+  CREATE TABLE IF NOT EXISTS return_requests (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    order_code TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    customer_name TEXT NOT NULL,
+    customer_email TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'exchange',
+    reason TEXT NOT NULL,
+    photos_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'Pending',
+    admin_note TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_return_requests_order ON return_requests (order_id);
+
   CREATE TABLE IF NOT EXISTS discounts (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,

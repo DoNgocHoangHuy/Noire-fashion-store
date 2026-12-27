@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowUpRight, Boxes, Check, ChevronDown, Eye, FolderTree, LayoutDashboard, LogOut, Mail, MessageSquare, Package,
-  Plus, RefreshCw, Search, ShoppingCart, Tag, Trash2, Upload, UserCog, Users, X,
+  Plus, RefreshCw, RotateCcw, Search, ShoppingCart, Tag, Trash2, Upload, UserCog, Users, X,
 } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiRequest, formatVnd, uploadProductImage } from '../api'
@@ -12,15 +12,16 @@ import { MediaPlaceholder } from '../components/MediaBox'
 import { OrderTimeline } from '../components/OrderTimeline'
 import { useStore } from '../context/StoreContext'
 import type {
-  AdminDashboardStats, CategorySlug, ContactInquiry, DiscountCode, EmailLogEntry, Order, OrderStatus, Product, UserProfile, UserRole,
+  AdminDashboardStats, CategorySlug, ContactInquiry, DiscountCode, EmailLogEntry, Order, OrderStatus, Product, ReturnRequest, UserProfile, UserRole,
 } from '../types'
 import { useFocusTrap } from '../utils/useFocusTrap'
 
-type AdminTab = 'dashboard' | 'products' | 'categories' | 'orders' | 'customers' | 'discounts' | 'inventory' | 'messages' | 'emails' | 'users'
+type AdminTab = 'dashboard' | 'products' | 'categories' | 'orders' | 'returns' | 'customers' | 'discounts' | 'inventory' | 'messages' | 'emails' | 'users'
 
 const PRIMARY_TABS: { id: AdminTab; label: string; subtitle: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Tổng quan', subtitle: 'Doanh thu, đơn hàng và tình hình kho tại chi nhánh Quảng Ngãi', icon: LayoutDashboard },
   { id: 'orders', label: 'Đơn hàng', subtitle: 'Theo dõi thanh toán, giao nhận và hoàn kho khi huỷ đơn', icon: ShoppingCart },
+  { id: 'returns', label: 'Đổi trả', subtitle: 'Duyệt yêu cầu đổi size và trả hàng hoàn tiền từ khách hàng', icon: RotateCcw },
   { id: 'products', label: 'Sản phẩm', subtitle: 'Danh mục thiết kế, giá bán, kích cỡ và biến thể màu', icon: Package },
   { id: 'inventory', label: 'Tồn kho', subtitle: 'Theo dõi số lượng tồn và nhập xuất nhanh', icon: Boxes },
   { id: 'categories', label: 'Danh mục', subtitle: 'Cấu trúc 6 nhóm quần áo nam hiện hành', icon: FolderTree },
@@ -57,6 +58,8 @@ export function Admin() {
   const [discounts, setDiscounts] = useState<DiscountCode[]>([])
   const [users, setUsers] = useState<UserProfile[]>([])
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([])
+  const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([])
+  const [returnNotes, setReturnNotes] = useState<Record<string, string>>({})
   const [emailLogs, setEmailLogs] = useState<EmailLogEntry[]>([])
   const [smtpConfigured, setSmtpConfigured] = useState(false)
   const [expandedInvId, setExpandedInvId] = useState<string | null>(null)
@@ -87,13 +90,14 @@ export function Admin() {
     if (!isStaffOrAdmin) return
     setRefreshing(true)
     try {
-      const [s, o, c, d, u, inq, eml] = await Promise.all([
+      const [s, o, c, d, u, inq, rets, eml] = await Promise.all([
         apiRequest<AdminDashboardStats>('/api/admin/dashboard'),
         apiRequest<Order[]>('/api/admin/orders'),
         apiRequest<UserProfile[]>('/api/admin/customers'),
         apiRequest<DiscountCode[]>('/api/admin/discounts'),
         apiRequest<UserProfile[]>('/api/admin/users'),
         apiRequest<ContactInquiry[]>('/api/admin/inquiries'),
+        apiRequest<ReturnRequest[]>('/api/admin/returns').catch(() => []),
         apiRequest<{ smtpConfigured: boolean; logs: EmailLogEntry[] }>('/api/admin/emails').catch(() => ({ smtpConfigured: false, logs: [] })),
       ])
       setStats(s)
@@ -102,6 +106,7 @@ export function Admin() {
       setDiscounts(d)
       setUsers(u)
       setInquiries(inq)
+      setReturnRequests(rets)
       setSmtpConfigured(Boolean(eml.smtpConfigured))
       setEmailLogs(eml.logs || [])
     } catch (err) {
@@ -443,7 +448,22 @@ export function Admin() {
     }
   }
 
+  async function handleReturnDecision(reqItem: ReturnRequest, status: ReturnRequest['status']) {
+    const adminNote = (returnNotes[reqItem.id] ?? reqItem.adminNote ?? '').trim()
+    try {
+      await apiRequest(`/api/admin/returns/${reqItem.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, adminNote }),
+      })
+      notify(`Đã cập nhật yêu cầu đổi trả đơn ${reqItem.orderCode}.`, 'gold')
+      await loadAdminData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể cập nhật yêu cầu đổi trả.', 'error')
+    }
+  }
+
   const unreadInquiries = inquiries.filter((i) => i.status !== 'Replied').length
+  const pendingReturns = returnRequests.filter((r) => r.status === 'Pending').length
   const activeTabMeta = ALL_TABS.find((t) => t.id === tab) ?? ALL_TABS[0]
   const pendingOrdersCount = orders.filter((o) => o.status === 'Pending' || o.status === 'Processing').length
 
@@ -461,6 +481,9 @@ export function Admin() {
         <span>{t.label}</span>
         {t.id === 'messages' && unreadInquiries > 0 && (
           <span className="adm-nav-count">{unreadInquiries}</span>
+        )}
+        {t.id === 'returns' && pendingReturns > 0 && (
+          <span className="adm-nav-count">{pendingReturns}</span>
         )}
       </button>
     )
@@ -919,6 +942,65 @@ export function Admin() {
                 </>
               )}
 
+              {/* ==================== RETURN REQUESTS ==================== */}
+              {tab === 'returns' && (
+                returnRequests.length === 0 ? (
+                  <div className="adm-glass" style={{ textAlign: 'center', padding: 48 }}>
+                    <p className="adm-muted" style={{ margin: 0 }}>Chưa có yêu cầu đổi / trả hàng nào từ khách hàng.</p>
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gap: 14 }}>
+                    {returnRequests.map((r) => (
+                      <div key={r.id} className="adm-glass" style={{ padding: 20, display: 'grid', gap: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong className="num" style={{ fontSize: 15 }}>{r.orderCode}</strong>
+                            <span className="adm-badge gold">{r.type === 'refund' ? 'Trả hàng & hoàn tiền' : 'Đổi size / sản phẩm'}</span>
+                            <span className={`adm-badge${r.status === 'Approved' || r.status === 'Completed' ? ' green' : r.status === 'Rejected' ? ' red' : ' gold'}`}>
+                              {r.status === 'Pending' ? 'Chờ duyệt' : r.status === 'Approved' ? 'Đã duyệt' : r.status === 'Rejected' ? 'Từ chối' : 'Hoàn tất'}
+                            </span>
+                          </div>
+                          <span className="adm-muted num" style={{ fontSize: 12 }}>{new Date(r.createdAt).toLocaleString('vi-VN')}</span>
+                        </div>
+
+                        <div style={{ fontSize: 13.5, lineHeight: 1.65 }}>
+                          <div><strong>{r.customerName}</strong> <span className="adm-muted">({r.customerEmail})</span></div>
+                          <p style={{ margin: '6px 0 0', color: '#2d2b28' }}>{r.reason}</p>
+                        </div>
+
+                        {r.photos.length > 0 && (
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            {r.photos.map((url, idx) => (
+                              <a key={url + idx} href={url} target="_blank" rel="noreferrer" style={{ display: 'block' }}>
+                                <img src={url} alt={`Ảnh đổi trả ${idx + 1}`} style={{ width: 68, height: 68, objectFit: 'cover', borderRadius: 8, border: '1px solid rgba(17,17,17,0.12)' }} />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', paddingTop: 8, borderTop: '1px solid rgba(17,17,17,0.07)' }}>
+                          <input
+                            value={returnNotes[r.id] ?? r.adminNote ?? ''}
+                            onChange={(e) => setReturnNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                            placeholder="Ghi chú phản hồi gửi khách hàng (VD: Hướng dẫn gửi lại hàng về 128 Quang Trung)…"
+                            style={{ flex: 1, minWidth: 220, height: 36, padding: '0 12px', borderRadius: 8, border: '1px solid rgba(17,17,17,0.14)', background: '#fff' }}
+                          />
+                          <button type="button" className="adm-btn sm primary" onClick={() => void handleReturnDecision(r, 'Approved')}>
+                            <Check size={13} /> Duyệt
+                          </button>
+                          <button type="button" className="adm-btn sm" onClick={() => void handleReturnDecision(r, 'Completed')}>
+                            Hoàn tất
+                          </button>
+                          <button type="button" className="adm-btn sm danger" onClick={() => void handleReturnDecision(r, 'Rejected')}>
+                            Từ chối
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              )}
+
               {/* ==================== CUSTOMERS ==================== */}
               {tab === 'customers' && (
                 <div className="adm-table-wrap">
@@ -1239,7 +1321,9 @@ export function Admin() {
                                         ? 'Cập nhật đơn'
                                         : log.kind === 'restock_alert'
                                           ? 'Báo có hàng'
-                                          : log.kind}
+                                          : log.kind === 'return_status'
+                                            ? 'Đổi trả'
+                                            : log.kind}
                                 </span>
                               </td>
                               <td style={{ fontSize: 13 }}>{log.toEmail}</td>

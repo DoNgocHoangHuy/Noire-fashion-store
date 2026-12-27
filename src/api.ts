@@ -41,6 +41,13 @@ export async function uploadReviewImage(file: File): Promise<string> {
   return data.url
 }
 
+export async function uploadReturnImage(file: File): Promise<string> {
+  const fd = new FormData()
+  fd.append('image', file)
+  const data = await apiRequest<{ url: string }>('/api/returns/upload', { method: 'POST', body: fd })
+  return data.url
+}
+
 export function formatVnd(amount: number): string {
   return new Intl.NumberFormat('vi-VN').format(Math.round(amount)) + '₫'
 }

@@ -197,6 +197,21 @@ export interface ContactInquiry {
   createdAt: string
 }
 
+export interface ReturnRequest {
+  id: string
+  orderId: string
+  orderCode: string
+  customerName: string
+  customerEmail: string
+  type: 'exchange' | 'refund'
+  reason: string
+  photos: string[]
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Completed'
+  adminNote: string
+  createdAt: string
+  updatedAt: string
+}
+
 export interface EmailLogEntry {
   id: string
   toEmail: string

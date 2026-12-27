@@ -384,3 +384,46 @@ export function sendRestockAlertEmail({ to, productName, productSlug, colorName,
     previewText: `Báo có hàng lại: ${productName} (${colorName} · cỡ ${size}) tới ${to}`,
   })
 }
+
+const RETURN_STATUS_VI = {
+  Pending: 'Đã tiếp nhận yêu cầu',
+  Approved: 'Đã chấp thuận đổi / trả',
+  Rejected: 'Chưa thể chấp thuận yêu cầu',
+  Completed: 'Đã hoàn tất đổi / trả',
+}
+
+export function sendReturnStatusEmail({ to, customerName, orderCode, type, status, adminNote = '' }) {
+  const statusVi = RETURN_STATUS_VI[status] || status
+  const typeVi = type === 'refund' ? 'Trả hàng & hoàn tiền' : 'Đổi size / sản phẩm'
+  const subject = `[NOIRÉ] Yêu cầu đổi trả đơn ${orderCode}: ${statusVi}`
+
+  const text = [
+    `Xin chào ${customerName},`,
+    '',
+    `Yêu cầu "${typeVi}" cho đơn hàng ${orderCode} vừa được cập nhật:`,
+    `- Kết quả xử lý: ${statusVi}`,
+    adminNote ? `- Phản hồi từ Atelier: ${adminNote}` : null,
+    '',
+    'Mọi thắc mắc xin liên hệ hotline 0255 382 8686 hoặc ghé 128 Quang Trung, TP. Quảng Ngãi.',
+  ].filter(Boolean).join('\n')
+
+  const html = wrapBrandedHtml({
+    eyebrow: `Hỗ trợ đổi trả · ${orderCode}`,
+    title: statusVi,
+    bodyHtml: `
+      <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#333;">Xin chào <strong>${escapeHtml(customerName)}</strong>,</p>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.65;color:#333;">Yêu cầu <strong>${escapeHtml(typeVi)}</strong> cho đơn hàng <strong>${escapeHtml(orderCode)}</strong> của bạn vừa được cập nhật sang trạng thái <strong>${escapeHtml(statusVi)}</strong>.</p>
+      ${adminNote ? `<div style="margin:0 0 16px;padding:12px 14px;border-radius:8px;background:#f8f6f2;border-left:3px solid #b49a70;font-size:13.5px;line-height:1.6;color:#222;"><strong>Phản hồi từ NOIRÉ:</strong> ${escapeHtml(adminNote)}</div>` : ''}
+      <p style="margin:0;font-size:13px;color:#6c6a65;">Bạn có thể xem lại chi tiết ngay trong mục <strong>Tài khoản → Lịch sử đơn hàng</strong>.</p>
+    `,
+  })
+
+  return dispatchEmail({
+    to,
+    subject,
+    kind: 'return_status',
+    text,
+    html,
+    previewText: `Đổi trả đơn ${orderCode} (${typeVi}) → ${statusVi}${adminNote ? ` · ${adminNote}` : ''}`,
+  })
+}

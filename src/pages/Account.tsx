@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, MouseEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ArrowLeft, ArrowRight, ChevronDown, Eye, EyeOff, LogOut, Package, PackageSearch, QrCode, Shield, User, XCircle } from 'lucide-react'
-import { formatVnd } from '../api'
+import { ArrowLeft, ArrowRight, Camera, ChevronDown, Eye, EyeOff, LogOut, Package, PackageSearch, QrCode, RotateCcw, Shield, Trash2, User, XCircle } from 'lucide-react'
+import { apiRequest, formatVnd, uploadReturnImage } from '../api'
 import { OrderTimeline } from '../components/OrderTimeline'
 import { useStore } from '../context/StoreContext'
 import { VN_PROVINCES } from '../data/vnProvinces'
+import type { ReturnRequest } from '../types'
 
 const ORDER_STATUS_LABEL = {
   Pending: 'Chờ xác nhận',
@@ -113,6 +114,23 @@ export function Account() {
   const [profileError, setProfileError] = useState('')
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null)
   const [expandedTimelineId, setExpandedTimelineId] = useState<string | null>(null)
+  const [myReturns, setMyReturns] = useState<ReturnRequest[]>([])
+  const [returnOrderId, setReturnOrderId] = useState<string | null>(null)
+  const [returnType, setReturnType] = useState<'exchange' | 'refund'>('exchange')
+  const [returnReason, setReturnReason] = useState('')
+  const [returnPhotos, setReturnPhotos] = useState<string[]>([])
+  const [uploadingReturnPhoto, setUploadingReturnPhoto] = useState(false)
+  const [submittingReturn, setSubmittingReturn] = useState(false)
+
+  useEffect(() => {
+    if (!currentUser) {
+      setMyReturns([])
+      return
+    }
+    apiRequest<ReturnRequest[]>('/api/returns/mine')
+      .then(setMyReturns)
+      .catch(() => setMyReturns([]))
+  }, [currentUser])
 
   useEffect(() => {
     if (currentUser) {
@@ -265,6 +283,56 @@ export function Account() {
       notify(err instanceof Error ? err.message : 'Không thể huỷ đơn hàng.', 'error')
     } finally {
       setCancellingOrderId(null)
+    }
+  }
+
+  async function handleUploadReturnPhotos(files: FileList | null) {
+    if (!files || files.length === 0) return
+    const left = Math.max(0, 4 - returnPhotos.length)
+    if (left === 0) {
+      notify('Tối đa 4 ảnh minh hoạ cho mỗi yêu cầu đổi trả.', 'error')
+      return
+    }
+    setUploadingReturnPhoto(true)
+    try {
+      const added: string[] = []
+      for (const f of Array.from(files).slice(0, left)) {
+        const url = await uploadReturnImage(f)
+        added.push(url)
+      }
+      setReturnPhotos((prev) => [...prev, ...added].slice(0, 4))
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể tải ảnh.', 'error')
+    } finally {
+      setUploadingReturnPhoto(false)
+    }
+  }
+
+  async function handleSubmitReturn(e: FormEvent, orderId: string) {
+    e.preventDefault()
+    if (returnReason.trim().length < 10) {
+      notify('Vui lòng mô tả lý do đổi trả rõ ràng (tối thiểu 10 ký tự).', 'error')
+      return
+    }
+    setSubmittingReturn(true)
+    try {
+      const created = await apiRequest<ReturnRequest>(`/api/orders/${encodeURIComponent(orderId)}/return-request`, {
+        method: 'POST',
+        body: JSON.stringify({
+          type: returnType,
+          reason: returnReason.trim(),
+          photos: returnPhotos,
+        }),
+      })
+      setMyReturns((prev) => [created, ...prev])
+      setReturnOrderId(null)
+      setReturnReason('')
+      setReturnPhotos([])
+      notify('Đã gửi yêu cầu đổi/trả hàng tới NOIRÉ Atelier.', 'gold')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể gửi yêu cầu đổi trả.', 'error')
+    } finally {
+      setSubmittingReturn(false)
     }
   }
 
@@ -774,25 +842,140 @@ export function Account() {
                         </div>
                       )}
 
-                      {(canResumeQr || ord.status === 'Pending') && (
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-                          {canResumeQr && (
-                            <Link to={`/checkout?resumeOrder=${encodeURIComponent(ord.id)}`} className="btn-lux sm">
-                              <QrCode size={13} /> Tiếp tục thanh toán QR
-                            </Link>
-                          )}
-                          {ord.status === 'Pending' && (
-                            <button
-                              type="button"
-                              className="btn-lux outline sm"
-                              disabled={cancellingOrderId === ord.id}
-                              onClick={() => void handleCancelOwnOrder(ord.id, ord.code)}
-                            >
-                              <XCircle size={13} /> {cancellingOrderId === ord.id ? 'Đang huỷ…' : 'Huỷ đơn'}
-                            </button>
-                          )}
-                        </div>
-                      )}
+                      {(() => {
+                        const existingRet = myReturns.find((r) => r.orderId === ord.id)
+                        const retStatusVi: Record<ReturnRequest['status'], string> = {
+                          Pending: 'Đang chờ duyệt',
+                          Approved: 'Đã chấp thuận',
+                          Rejected: 'Từ chối',
+                          Completed: 'Đã hoàn tất',
+                        }
+                        return (
+                          <>
+                            {existingRet && (
+                              <div style={{ marginTop: 12, padding: 12, borderRadius: 8, background: '#fff', border: '1px solid var(--line)', display: 'grid', gap: 6, fontSize: 12.5 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                  <strong>{existingRet.type === 'refund' ? 'Yêu cầu trả hàng & hoàn tiền' : 'Yêu cầu đổi size / sản phẩm'}</strong>
+                                  <span className={`status-pill${existingRet.status === 'Approved' || existingRet.status === 'Completed' ? ' green' : existingRet.status === 'Rejected' ? ' red' : ' gold'}`}>
+                                    {retStatusVi[existingRet.status]}
+                                  </span>
+                                </div>
+                                <div className="muted">Lý do: {existingRet.reason}</div>
+                                {existingRet.adminNote && (
+                                  <div style={{ color: 'var(--champagne-dark)' }}>
+                                    <strong>Phản hồi Atelier:</strong> {existingRet.adminNote}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {(canResumeQr || ord.status === 'Pending' || (ord.status === 'Delivered' && !existingRet)) && (
+                              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+                                {canResumeQr && (
+                                  <Link to={`/checkout?resumeOrder=${encodeURIComponent(ord.id)}`} className="btn-lux sm">
+                                    <QrCode size={13} /> Tiếp tục thanh toán QR
+                                  </Link>
+                                )}
+                                {ord.status === 'Pending' && (
+                                  <button
+                                    type="button"
+                                    className="btn-lux outline sm"
+                                    disabled={cancellingOrderId === ord.id}
+                                    onClick={() => void handleCancelOwnOrder(ord.id, ord.code)}
+                                  >
+                                    <XCircle size={13} /> {cancellingOrderId === ord.id ? 'Đang huỷ…' : 'Huỷ đơn'}
+                                  </button>
+                                )}
+                                {ord.status === 'Delivered' && !existingRet && (
+                                  <button
+                                    type="button"
+                                    className="btn-lux outline sm"
+                                    onClick={() => {
+                                      if (returnOrderId === ord.id) {
+                                        setReturnOrderId(null)
+                                      } else {
+                                        setReturnOrderId(ord.id)
+                                        setReturnType('exchange')
+                                        setReturnReason('')
+                                        setReturnPhotos([])
+                                      }
+                                    }}
+                                  >
+                                    <RotateCcw size={13} /> {returnOrderId === ord.id ? 'Đóng biểu mẫu' : 'Yêu cầu đổi / trả hàng'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {returnOrderId === ord.id && (
+                              <form
+                                onSubmit={(e) => void handleSubmitReturn(e, ord.id)}
+                                style={{ marginTop: 12, padding: 14, borderRadius: 10, background: '#fff', border: '1px solid var(--line-strong)', display: 'grid', gap: 10 }}
+                              >
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                  {([
+                                    ['exchange', 'Đổi size / sản phẩm'],
+                                    ['refund', 'Trả hàng & hoàn tiền'],
+                                  ] as const).map(([key, label]) => (
+                                    <button
+                                      key={key}
+                                      type="button"
+                                      className={`size-chip${returnType === key ? ' active' : ''}`}
+                                      style={{ height: 32, padding: '0 12px', fontSize: 12.5 }}
+                                      onClick={() => setReturnType(key)}
+                                    >
+                                      {label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <textarea
+                                  rows={3}
+                                  required
+                                  minLength={10}
+                                  maxLength={1500}
+                                  value={returnReason}
+                                  onChange={(e) => setReturnReason(e.target.value)}
+                                  placeholder="Mô tả rõ lý do (VD: cần đổi từ cỡ M sang L, hoặc tình trạng sản phẩm khi nhận)…"
+                                  style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid var(--line-strong)', fontSize: 13 }}
+                                />
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                                  <label className="btn-lux outline sm" style={{ cursor: uploadingReturnPhoto || returnPhotos.length >= 4 ? 'not-allowed' : 'pointer' }}>
+                                    <Camera size={13} /> {uploadingReturnPhoto ? 'Đang tải…' : `Đính kèm ảnh (${returnPhotos.length}/4)`}
+                                    <input
+                                      type="file"
+                                      accept="image/jpeg,image/png,image/webp"
+                                      multiple
+                                      disabled={uploadingReturnPhoto || returnPhotos.length >= 4}
+                                      style={{ display: 'none' }}
+                                      onChange={(e) => void handleUploadReturnPhotos(e.target.files)}
+                                    />
+                                  </label>
+                                  <button type="submit" className="btn-lux sm" disabled={submittingReturn}>
+                                    {submittingReturn ? 'Đang gửi…' : 'Gửi yêu cầu đổi trả'}
+                                  </button>
+                                </div>
+                                {returnPhotos.length > 0 && (
+                                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                    {returnPhotos.map((u) => (
+                                      <div key={u} style={{ position: 'relative', width: 56, height: 56 }}>
+                                        <img src={u} alt="Ảnh đổi trả" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 6 }} />
+                                        <button
+                                          type="button"
+                                          onClick={() => setReturnPhotos((prev) => prev.filter((x) => x !== u))}
+                                          aria-label="Xoá ảnh"
+                                          style={{ position: 'absolute', top: -5, right: -5, width: 18, height: 18, borderRadius: '50%', border: 0, background: '#111', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
+                                        >
+                                          <Trash2 size={10} />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </form>
+                            )}
+                          </>
+                        )
+                      })()}
                     </div>
                   )
                 })}

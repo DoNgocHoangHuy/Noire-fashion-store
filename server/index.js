@@ -29,6 +29,7 @@ import {
   sendOrderStatusEmail,
   sendPasswordResetEmail,
   sendRestockAlertEmail,
+  sendReturnStatusEmail,
 } from './mailer.js'
 import { calculateShippingQuote } from './shipping.js'
 import {
@@ -1567,6 +1568,168 @@ app.post('/api/payments/sandbox-complete', (req, res) => {
   })
   if (!outcome.ok) return res.status(400).json({ error: 'Không thể hoàn tất thanh toán.' })
   res.json(outcome.order)
+})
+
+// ---------- Return & Exchange Requests (C5: Customer photo request + Admin review) ----------
+function hydrateReturnRequest(row) {
+  let photos = []
+  try { photos = JSON.parse(row.photos_json || '[]') } catch { photos = [] }
+  return {
+    id: row.id,
+    orderId: row.order_id,
+    orderCode: row.order_code,
+    customerName: row.customer_name,
+    customerEmail: row.customer_email,
+    type: row.type === 'refund' ? 'refund' : 'exchange',
+    reason: row.reason,
+    photos: Array.isArray(photos) ? photos : [],
+    status: row.status,
+    adminNote: row.admin_note || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+app.post('/api/returns/upload', requireAuth, (req, res, next) => {
+  const limit = hitRateLimit('return-upload:user', req.user.id, 15, AUTH_WINDOW_MS)
+  if (limit.blocked) {
+    return res.status(429).json({ error: 'Bạn đã tải quá nhiều ảnh. Vui lòng thử lại sau 15 phút.' })
+  }
+  upload.single('image')(req, res, (err) => {
+    if (err) return next(err)
+    if (!req.file) return res.status(400).json({ error: 'Không có tệp ảnh được tải lên.' })
+    res.status(201).json({ url: `/uploads/${req.file.filename}` })
+  })
+})
+
+app.get('/api/returns/mine', requireAuth, (req, res) => {
+  const rows = db
+    .prepare('SELECT * FROM return_requests WHERE user_id = ? ORDER BY created_at DESC')
+    .all(req.user.id)
+  res.json(rows.map(hydrateReturnRequest))
+})
+
+app.post('/api/orders/:id/return-request', requireAuth, (req, res) => {
+  const orderRow = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
+  if (!orderRow) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
+  if (orderRow.user_id !== req.user.id) {
+    return res.status(403).json({ error: 'Bạn không có quyền gửi yêu cầu đổi trả cho đơn hàng này.' })
+  }
+  if (orderRow.status !== 'Delivered') {
+    return res.status(400).json({ error: 'Chỉ có thể gửi yêu cầu đổi/trả cho đơn hàng đã giao thành công.' })
+  }
+
+  const activeReq = db
+    .prepare("SELECT id FROM return_requests WHERE order_id = ? AND status IN ('Pending', 'Approved')")
+    .get(orderRow.id)
+  if (activeReq) {
+    return res.status(409).json({ error: 'Đơn hàng này đã có yêu cầu đổi trả đang được xử lý.' })
+  }
+
+  const type = req.body?.type === 'refund' ? 'refund' : 'exchange'
+  const reason = String(req.body?.reason || '').trim()
+  const rawPhotos = Array.isArray(req.body?.photos) ? req.body.photos : []
+  if (reason.length < 10 || reason.length > 1500) {
+    return res.status(400).json({ error: 'Vui lòng mô tả lý do đổi/trả rõ ràng (từ 10 đến 1.500 ký tự).' })
+  }
+  if (rawPhotos.length > 4) {
+    return res.status(400).json({ error: 'Chỉ đính kèm tối đa 4 ảnh minh hoạ.' })
+  }
+  const photos = []
+  for (const u of rawPhotos) {
+    const clean = String(u || '').trim()
+    if (!clean) continue
+    if (!/^\/uploads\/[a-zA-Z0-9._-]+$/.test(clean)) {
+      return res.status(400).json({ error: 'Đường dẫn ảnh không hợp lệ. Vui lòng tải ảnh trực tiếp từ thiết bị.' })
+    }
+    photos.push(clean)
+  }
+
+  const id = `ret-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
+  const now = new Date().toISOString()
+  db.exec('BEGIN')
+  try {
+    db.prepare(`
+      INSERT INTO return_requests (
+        id, order_id, order_code, user_id, customer_name, customer_email,
+        type, reason, photos_json, status, admin_note, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', '', ?, ?)
+    `).run(id, orderRow.id, orderRow.code, req.user.id, req.user.full_name, req.user.email, type, reason, JSON.stringify(photos), now, now)
+
+    recordOrderEvent(orderRow.id, {
+      status: orderRow.status,
+      title: type === 'refund' ? 'Khách gửi yêu cầu trả hàng & hoàn tiền' : 'Khách gửi yêu cầu đổi size / sản phẩm',
+      note: reason.slice(0, 220),
+      actor: req.user.email,
+      createdAt: now,
+    })
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    return res.status(400).json({ error: err.message || 'Không thể gửi yêu cầu đổi trả.' })
+  }
+
+  const saved = db.prepare('SELECT * FROM return_requests WHERE id = ?').get(id)
+  res.status(201).json(hydrateReturnRequest(saved))
+})
+
+app.get('/api/admin/returns', requireAdmin, (_req, res) => {
+  const rows = db.prepare('SELECT * FROM return_requests ORDER BY created_at DESC').all()
+  res.json(rows.map(hydrateReturnRequest))
+})
+
+app.patch('/api/admin/returns/:id', requireAdmin, (req, res) => {
+  const existing = db.prepare('SELECT * FROM return_requests WHERE id = ?').get(req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy yêu cầu đổi trả.' })
+
+  const nextStatus = String(req.body?.status || '')
+  if (!['Pending', 'Approved', 'Rejected', 'Completed'].includes(nextStatus)) {
+    return res.status(400).json({ error: 'Trạng thái đổi trả không hợp lệ.' })
+  }
+  const adminNote = String(req.body?.adminNote ?? existing.admin_note ?? '').trim().slice(0, 800)
+  const now = new Date().toISOString()
+
+  const titles = {
+    Pending: 'Yêu cầu đổi trả chuyển về Chờ duyệt',
+    Approved: 'Đã duyệt yêu cầu đổi / trả hàng',
+    Rejected: 'Từ chối yêu cầu đổi / trả hàng',
+    Completed: 'Hoàn tất xử lý đổi / trả hàng',
+  }
+
+  db.exec('BEGIN')
+  try {
+    db.prepare('UPDATE return_requests SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').run(
+      nextStatus,
+      adminNote,
+      now,
+      existing.id,
+    )
+    recordOrderEvent(existing.order_id, {
+      status: 'Delivered',
+      title: titles[nextStatus] || nextStatus,
+      note: adminNote,
+      actor: req.user.email,
+      createdAt: now,
+    })
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    return res.status(400).json({ error: err.message })
+  }
+
+  const updated = db.prepare('SELECT * FROM return_requests WHERE id = ?').get(existing.id)
+  const hydrated = hydrateReturnRequest(updated)
+  if (nextStatus !== existing.status) {
+    void sendReturnStatusEmail({
+      to: hydrated.customerEmail,
+      customerName: hydrated.customerName,
+      orderCode: hydrated.orderCode,
+      type: hydrated.type,
+      status: hydrated.status,
+      adminNote: hydrated.adminNote,
+    })
+  }
+  res.json(hydrated)
 })
 
 // ---------- Contact & Newsletter ----------

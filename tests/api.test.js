@@ -1209,4 +1209,93 @@ describe('NOIRÉ Core Backend Suite (Group A + F1)', () => {
     assert.equal(cancelSb.body.status, 'Cancelled')
     assert.equal((await api(`/api/products/${prod.id}`)).body.colors[0].sizeStocks[size], stockBeforeCancel)
   })
+
+  it('C5: handles customer return/exchange requests with real photos & Admin approval email', async () => {
+    const reg = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: 'Khách Đổi Trả',
+        email: 'return.c5@example.com',
+        phone: '0917222333',
+        password: 'Password123',
+      }),
+    })
+    assert.equal(reg.status, 201)
+    const userToken = reg.body.token
+
+    const prod = (await api('/api/products/p-10')).body
+    const color = prod.colors[0].name
+    const size = prod.sizes[0]
+    await api(`/api/admin/products/${prod.id}/stock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ color, size, stock: 5 }),
+    })
+
+    const ord = (await api('/api/orders', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        customerName: 'Khách Đổi Trả',
+        customerEmail: 'return.c5@example.com',
+        customerPhone: '0917222333',
+        address: '128 Quang Trung',
+        city: 'Quảng Ngãi',
+        paymentMethod: 'COD',
+        items: [{ productId: prod.id, color, size, quantity: 1 }],
+      }),
+    })).body
+
+    // 1. Pending order cannot open return request -> 400
+    const tooEarly = await api(`/api/orders/${ord.id}/return-request`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ type: 'exchange', reason: 'Cần đổi sang size rộng hơn.' }),
+    })
+    assert.equal(tooEarly.status, 400)
+
+    // 2. Mark Delivered -> customer opens exchange request with real photo -> 201
+    await api(`/api/admin/orders/${ord.id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Delivered' }),
+    })
+
+    const createdRet = await api(`/api/orders/${ord.id}/return-request`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        type: 'exchange',
+        reason: 'Vai áo hơi chật so với số đo, muốn đổi lên cỡ tiếp theo.',
+        photos: ['/uploads/noire-return-photo.jpg'],
+      }),
+    })
+    assert.equal(createdRet.status, 201)
+    assert.equal(createdRet.body.status, 'Pending')
+
+    // 3. Duplicate active request on same order -> 409
+    const dupRet = await api(`/api/orders/${ord.id}/return-request`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ type: 'refund', reason: 'Gửi trùng yêu cầu đổi trả.' }),
+    })
+    assert.equal(dupRet.status, 409)
+
+    // 4. Admin lists & approves return request -> sends return_status email
+    const listRet = await api('/api/admin/returns', { headers: { Authorization: `Bearer ${adminToken}` } })
+    assert.equal(listRet.status, 200)
+    assert.ok(listRet.body.some((r) => r.id === createdRet.body.id))
+
+    const approved = await api(`/api/admin/returns/${createdRet.body.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'Approved', adminNote: 'Atelier chấp thuận đổi cỡ miễn phí trong 30 ngày.' }),
+    })
+    assert.equal(approved.status, 200)
+    assert.equal(approved.body.status, 'Approved')
+
+    await new Promise((r) => setTimeout(r, 30))
+    const emails = (await api('/api/admin/emails', { headers: { Authorization: `Bearer ${adminToken}` } })).body.logs
+    assert.ok(emails.some((e) => e.kind === 'return_status' && e.toEmail === 'return.c5@example.com'))
+  })
 })
