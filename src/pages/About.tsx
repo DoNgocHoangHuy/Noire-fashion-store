@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ArrowUpRight, Calendar, Clock, MapPin, Scissors, Sparkles } from 'lucide-react'
-import { motion } from 'framer-motion'
+import { ArrowDown, ArrowRight, ArrowUpRight, Calendar, Clock, MapPin, Scissors } from 'lucide-react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../context/StoreContext'
 
 const FABRICS = [
@@ -76,305 +76,352 @@ const CRAFT_STEPS = [
     num: 'I',
     title: 'Đo 24 thông số hình thể',
     duration: '30 phút tại Boutique',
-    summary: 'Không chỉ đo ngực, eo, vai — nghệ nhân ghi nhận độ xuôi vai, tư thế đứng và tỷ lệ lưng để phom áo ôm trọn dáng tự nhiên.',
+    summary:
+      'Không chỉ đo ngực, eo, vai — thợ may ghi nhận độ xuôi vai, tư thế đứng và tỷ lệ lưng để phom áo ôm trọn dáng tự nhiên.',
     detail: 'Mọi thông số được lưu vào hồ sơ thành viên NOIRÉ để bạn đặt lại mẫu mới mà không cần đo lại từ đầu.',
   },
   {
     num: 'II',
     title: 'Cắt rập tay từng thân áo',
-    duration: '4 giờ thao tác',
-    summary: 'Từng mảnh vải được canh sợi dọc thủ công, đảm bảo đường kẻ caro hoặc vân dệt khớp tuyệt đối ở ve áo, vai và miệng túi.',
-    detail: 'Chừa sẵn biên vải 3cm bên trong giúp dễ dàng nới hoặc bóp phom miễn phí suốt vòng đời sản phẩm.',
+    duration: 'Canh sợi thủ công',
+    summary:
+      'Từng mảnh vải được canh sợi dọc thủ công, đảm bảo đường kẻ caro hoặc vân dệt khớp đều ở ve áo, vai và miệng túi.',
+    detail: 'Chừa sẵn biên vải 3cm bên trong giúp dễ dàng nới hoặc bóp phom miễn phí khi cần chỉnh sửa.',
   },
   {
     num: 'III',
     title: 'Dựng phom Half-Canvas',
-    duration: '14 giờ hoàn thiện',
-    summary: 'Lớp dựng lông ngựa tự nhiên khâu lược bên trong ngực áo thay vì ép keo cứng, giúp áo ôm theo thân người càng mặc càng mềm.',
-    detail: 'Cấu trúc vai mềm phong cách Napoli giải phóng hoàn toàn chuyển động cánh tay mà vẫn giữ bờ vai nam tính.',
+    duration: 'Cấu trúc vai mềm',
+    summary:
+      'Lớp dựng ngực tự nhiên khâu lược bên trong thay vì ép keo cứng, giúp áo ôm theo thân người càng mặc càng mềm mại.',
+    detail: 'Cấu trúc vai mềm giải phóng chuyển động cánh tay mà vẫn giữ đường vai sắc nét.',
   },
   {
     num: 'IV',
     title: 'Thử phom & Hoàn thiện khuy',
-    duration: '2 buổi Private Fitting',
-    summary: 'Thùa khuyết tay chỉ lụa, đính khuy sừng trâu tự nhiên và hấp tạo dáng hơi nước trước khi trao tay trong hộp cứng chữ ký.',
-    detail: 'Bao gồm bảo hành chỉnh sửa phom dáng miễn phí trong 30 ngày và dịch vụ hấp ủi chăm sóc tại cửa hàng.',
+    duration: 'Kiểm định 3 bước',
+    summary:
+      'Thùa khuyết tỉ mỉ, đính khuy sừng tự nhiên và hấp tạo dáng hơi nước trước khi bàn giao trong hộp cứng chữ ký.',
+    detail: 'Bao gồm hỗ trợ chỉnh sửa phom dáng miễn phí trong 30 ngày tại cửa hàng 128 Quang Trung.',
   },
 ] as const
 
 export function About() {
   const { products } = useStore()
+  const reduceMotion = useReducedMotion()
   const [activeFabricId, setActiveFabricId] = useState<(typeof FABRICS)[number]['id']>('wool')
   const [activeStepIdx, setActiveStepIdx] = useState(0)
 
   const fabric = FABRICS.find((f) => f.id === activeFabricId) ?? FABRICS[0]
   const activeStep = CRAFT_STEPS[activeStepIdx]
+  const catalogCount = products.length > 0 ? products.length : 64
 
   return (
-    <>
-      {/* 1. Cinematic Full-Bleed Maison Hero */}
-      <section className="atelier-hero">
-        <img src="/images/hero-smoking.jpg" alt="NOIRÉ Men's Atelier — Nghệ thuật may đo đương đại" className="atelier-hero-bg" />
-        <div className="atelier-hero-scrim" />
-
-        <div className="container atelier-hero-inner">
+    <div className="ed-page-paper">
+      {/* 1. Studio Paper Architectural Split Hero */}
+      <section className="ed-ab-hero">
+        <div className="container ed-ab-hero-grid">
           <motion.div
-            initial={{ opacity: 0, y: 24 }}
+            className="ed-ab-hero-copy"
+            initial={reduceMotion ? false : { opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
           >
-            <span className="eyebrow" style={{ color: 'var(--champagne)' }}>
-              Maison NOIRÉ · TP. Quảng Ngãi
+            <span className="orv-dot-label">
+              <i aria-hidden="true" /> (MAISON NOIRÉ · TP. QUẢNG NGÃI)
             </span>
-            <h1 className="atelier-hero-title">
-              Không chạy theo mùa mốt.
+            <h1 className="ed-ab-title">
+              KHÔNG CHẠY THEO
               <br />
-              Chúng tôi may đo <em>sự trường tồn.</em>
+              MÙA MỐT.<sup className="orv-year-sup">(&rsquo;26)</sup>
             </h1>
-            <p style={{ maxWidth: 560, fontSize: 15, color: 'rgba(245,242,236,0.84)', lineHeight: 1.75, margin: '0 0 28px' }}>
-              NOIRÉ — Men&apos;s Atelier ra đời từ niềm tin giản dị: một chiếc áo khoác tốt hay bộ suit chuẩn tỷ lệ có thể đồng hành
-              cùng người đàn ông qua cả một thập kỷ mà không cần đến những chi tiết phô trương.
+            <p className="ed-ab-lead">
+              NOIRÉ — Men&apos;s Atelier ra đời từ niềm tin giản dị: một chiếc áo khoác tốt hay bộ suit chuẩn tỷ lệ có thể đồng hành cùng người đàn ông qua nhiều năm tháng mà không cần chi tiết phô trương.
             </p>
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-              <Link to="/contact" className="btn-lux champagne">
-                <Calendar size={15} /> Đặt lịch thử đồ riêng
+            <div className="orv-cta-group" style={{ marginTop: 10 }}>
+              <Link to="/contact" className="orv-btn-solid">
+                <span>Đặt lịch thử đồ riêng</span>
+                <span className="orv-btn-disc" aria-hidden="true">
+                  <Calendar size={14} />
+                </span>
               </Link>
-              <Link to="/collections" className="btn-lux outline-light">
-                Xem bộ sưu tập 2026 <ArrowRight size={15} />
+              <Link to="/collections" className="orv-btn-ghost">
+                <span>Xem bộ sưu tập 2026</span>
+                <ArrowUpRight size={14} />
               </Link>
+            </div>
+
+            {/* Verified Factual Atelier Standards Strip */}
+            <div className="ed-ab-metrics">
+              <div>
+                <strong className="num">100%</strong>
+                <span>Chất liệu sợi tự nhiên</span>
+              </div>
+              <div>
+                <strong className="num">{catalogCount}</strong>
+                <span>Thiết kế quần áo nam</span>
+              </div>
+              <div>
+                <strong className="num">30 Ngày</strong>
+                <span>Chỉnh phom &amp; đổi trả</span>
+              </div>
             </div>
           </motion.div>
 
-          <div className="atelier-hero-metrics">
-            <div className="atelier-metric">
-              <strong className="num">100%</strong>
-              <span>Chất liệu tự nhiên từ Ý, Ai Cập &amp; Bỉ</span>
+          <motion.div
+            className="ed-ab-hero-frame"
+            initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <img src="/images/blazer-black.jpg" alt="NOIRÉ Men's Atelier — May đo đương đại" />
+            <div className="ed-ab-frame-plate">
+              <span>ATELIER FLAGSHIP</span>
+              <strong>128 QUANG TRUNG · QUẢNG NGÃI</strong>
             </div>
-            <div className="atelier-metric">
-              <strong className="num">42</strong>
-              <span>Công đoạn cắt dựng &amp; hoàn thiện thủ công</span>
-            </div>
-            <div className="atelier-metric">
-              <strong className="num">18+</strong>
-              <span>Nghệ nhân may đo kinh nghiệm trên 15 năm</span>
-            </div>
-            <div className="atelier-metric">
-              <strong className="num">30 Ngày</strong>
-              <span>Chỉnh sửa phom dáng miễn phí tại Boutique</span>
-            </div>
-          </div>
+          </motion.div>
         </div>
       </section>
 
-      {/* 2. Brand Manifesto & Layered Editorial Duo */}
-      <section className="section section-white">
+      {/* 2. Obsidian Architectural Bar */}
+      <div className="orv-bar">
+        <div className="container orv-bar-inner">
+          <span className="orv-bar-left">
+            TRIẾT LÝ <em>ATELIER</em>
+          </span>
+          <a href="#atelier-fabrics" className="orv-bar-center">
+            <span>THƯ VIỆN CHẤT LIỆU</span>
+            <span className="orv-bar-circle" aria-hidden="true">
+              <ArrowDown size={13} />
+            </span>
+          </a>
+          <span className="orv-bar-right">LEN Ý · CASHMERE 2-PLY · GIZA 87</span>
+        </div>
+      </div>
+
+      {/* 3. Pure Obsidian Manifesto + Duo Editorial Spread */}
+      <section className="ed-ab-dark-band">
         <div className="container">
-          <div className="atelier-manifesto-grid">
+          <div className="ed-ab-manifesto-grid">
             <div>
-              <span className="eyebrow">Triết lý của xưởng may</span>
-              <h2 className="section-title">Tỷ lệ chuẩn mực cho dáng người hiện đại</h2>
-              <blockquote className="atelier-quote-block">
+              <span className="ed-index ed-index--light">[ 01 ] · TRIẾT LÝ XƯỞNG MAY</span>
+              <h2 className="section-title" style={{ color: '#F5F2EC' }}>
+                Tỷ lệ chuẩn mực cho dáng người hiện đại
+              </h2>
+              <blockquote className="ed-ab-quote">
                 &ldquo;Sự sang trọng thật sự không nằm ở logo lớn — nó hiện diện ở đường vai thả tự nhiên, độ rủ của ống quần và cảm giác nhẹ bẫng khi bạn bước đi.&rdquo;
               </blockquote>
-              <p className="muted" style={{ lineHeight: 1.85, marginBottom: 16 }}>
-                Mỗi thiết kế tại NOIRÉ — từ áo thun Supima 260gsm mặc hàng ngày, sơ mi poplin Giza 87 cho đến bộ tuxedo dạ tiệc —
-                đều được tinh chỉnh rập riêng cho tỷ lệ hình thể nam giới châu Á, kết hợp cấu trúc vai mềm đặc trưng vùng Napoli.
+              <p className="ed-ab-dark-copy">
+                Mỗi thiết kế tại NOIRÉ — từ áo thun Supima 260gsm mặc hàng ngày, sơ mi poplin Giza 87 cho đến bộ tuxedo dạ tiệc — đều được tinh chỉnh rập riêng cho tỷ lệ hình thể nam giới Việt.
               </p>
-              <p className="muted" style={{ lineHeight: 1.85, marginBottom: 28 }}>
-                Chúng tôi chỉ tập trung 100% vào quần áo nam may đo và trang phục cốt lõi, loại bỏ những chi tiết thừa để toàn bộ ngân sách
-                dồn vào chất lượng sợi vải, khuy sừng tự nhiên và lớp lót lụa Bemberg thoáng khí.
+              <p className="ed-ab-dark-copy">
+                Chúng tôi tập trung 100% vào quần áo nam may đo và trang phục cốt lõi, loại bỏ chi tiết thừa để ưu tiên chất lượng sợi vải, khuy sừng tự nhiên và lớp lót thoáng khí.
               </p>
-              <Link to="/shop" className="section-link">
-                Khám phá {products.length > 0 ? `${products.length} ` : ''}thiết kế hiện hành <ArrowRight size={14} />
+              <Link to="/shop" className="orv-btn-ivory" style={{ marginTop: 12 }}>
+                <span>Khám phá {catalogCount} thiết kế</span>
+                <span className="orv-btn-disc-dark" aria-hidden="true">
+                  <ArrowUpRight size={14} />
+                </span>
               </Link>
             </div>
 
-            <div className="atelier-photo-duo">
-              <div className="atelier-photo-tall">
-                <img src="/images/blazer-black.jpg" alt="Cấu trúc vai mềm và ve áo thủ công NOIRÉ" loading="lazy" />
+            <div className="ed-ab-duo">
+              <div className="ed-ab-duo-tall">
+                <img src="/images/cand-knit-black.jpg" alt="Cấu trúc phom dáng và chất liệu len NOIRÉ" loading="lazy" />
               </div>
-              <div className="atelier-photo-short">
+              <div className="ed-ab-duo-short">
                 <img src="/images/atelier-craft.jpg" alt="Sơ mi cotton Ai Cập Giza 87 may đo" loading="lazy" />
               </div>
             </div>
           </div>
+
+          {/* 4. Bordered Interactive Fabric Archive (Orvante Panel Style) */}
+          <div className="ed-ab-fabric-panel" id="atelier-fabrics">
+            <div className="section-head" style={{ marginBottom: 32 }}>
+              <div>
+                <span className="ed-index ed-index--light">[ 02 ] · THƯ VIỆN CHẤT LIỆU</span>
+                <h2 className="section-title" style={{ color: '#F5F2EC' }}>
+                  Bốn dòng sợi làm nên chất liệu NOIRÉ
+                </h2>
+              </div>
+              <span style={{ fontSize: 13, color: 'rgba(245,242,236,0.68)' }}>
+                Chọn từng dòng vải để xem đặc tính &amp; ứng dụng
+              </span>
+            </div>
+
+            <div className="fabric-archive">
+              <div className="fabric-tabs" role="tablist" aria-label="Chọn chất liệu vải">
+                {FABRICS.map((f, idx) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeFabricId === f.id}
+                    className={`fabric-tab-btn ed-fabric-tab${activeFabricId === f.id ? ' active' : ''}`}
+                    onClick={() => setActiveFabricId(f.id)}
+                  >
+                    <div>
+                      <div style={{ fontSize: 11.5, color: 'var(--champagne)', letterSpacing: '0.12em', marginBottom: 4 }}>
+                        0{idx + 1} · {f.origin}
+                      </div>
+                      <strong className="serif" style={{ fontSize: 17.5, fontWeight: 500 }}>
+                        {f.name}
+                      </strong>
+                    </div>
+                    <ArrowUpRight size={17} style={{ flexShrink: 0 }} />
+                  </button>
+                ))}
+              </div>
+
+              <div className="fabric-stage ed-fabric-stage">
+                <div className="fabric-stage-img">
+                  <img key={fabric.image} src={fabric.image} alt={fabric.name} />
+                </div>
+                <div className="fabric-stage-body">
+                  <div>
+                    <span className="ed-index ed-index--light">
+                      {fabric.origin} · {fabric.weight}
+                    </span>
+                    <h3 className="serif" style={{ fontSize: 24, margin: '6px 0 12px', color: '#F5F2EC', fontWeight: 500 }}>
+                      {fabric.name}
+                    </h3>
+                    <p style={{ margin: 0, fontSize: 14, lineHeight: 1.75, color: 'rgba(245,242,236,0.78)' }}>
+                      {fabric.summary}
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'grid', gap: 12 }}>
+                    {fabric.metrics.map((m) => (
+                      <div className="fabric-meter-row" key={m.label}>
+                        <div className="fabric-meter-head">
+                          <span>{m.label}</span>
+                          <strong className="num" style={{ color: '#F5F2EC' }}>
+                            {m.value}%
+                          </strong>
+                        </div>
+                        <div className="fabric-meter-track">
+                          <div className="fabric-meter-fill" style={{ width: `${m.value}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <Link to={`/shop?category=${fabric.categorySlug}`} className="orv-btn-ivory" style={{ alignSelf: 'flex-start' }}>
+                    <span>{fabric.categoryCta}</span>
+                    <span className="orv-btn-disc-dark" aria-hidden="true">
+                      <ArrowUpRight size={14} />
+                    </span>
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* 3. Interactive Fabric Archive (Tactile Material Showcase) */}
-      <section className="section section-dark">
-        <div className="container">
-          <div className="section-head">
-            <div>
-              <span className="eyebrow" style={{ color: 'var(--champagne)' }}>Thư viện chất liệu nguyên bản</span>
-              <h2 className="section-title" style={{ color: '#fff' }}>Bốn dòng sợi làm nên di sản NOIRÉ</h2>
+      {/* 5. Sculpted Alabaster Sheet — Craft Process + Single Flagship */}
+      <div className="orv-store-sheet">
+        <section className="section">
+          <div className="container">
+            <div className="section-head">
+              <div>
+                <span className="ed-index">[ 03 ] · QUY TRÌNH CHẾ TÁC</span>
+                <h2 className="section-title">Từ thước vải thô đến phom dáng hoàn chỉnh</h2>
+              </div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: 'var(--stone)' }}>
+                <Scissors size={16} color="#0e0e0e" /> Chọn từng công đoạn để xem chi tiết
+              </div>
             </div>
-            <span style={{ fontSize: 13.5, color: 'rgba(245,242,236,0.72)' }}>
-              Chọn từng dòng vải để xem thông số &amp; ứng dụng
-            </span>
-          </div>
 
-          <div className="fabric-archive">
-            <div className="fabric-tabs" role="tablist" aria-label="Chọn chất liệu vải">
-              {FABRICS.map((f, idx) => (
+            <div className="craft-steps-grid">
+              {CRAFT_STEPS.map((step, idx) => (
                 <button
-                  key={f.id}
+                  key={step.num}
                   type="button"
-                  role="tab"
-                  aria-selected={activeFabricId === f.id}
-                  className={`fabric-tab-btn${activeFabricId === f.id ? ' active' : ''}`}
-                  onClick={() => setActiveFabricId(f.id)}
+                  className={`craft-step-card${activeStepIdx === idx ? ' active' : ''}`}
+                  onClick={() => setActiveStepIdx(idx)}
                 >
-                  <div>
-                    <div style={{ fontSize: 12, color: 'var(--champagne)', letterSpacing: '0.1em', marginBottom: 4 }}>
-                      0{idx + 1} · {f.origin}
-                    </div>
-                    <strong className="serif" style={{ fontSize: 19, fontWeight: 500 }}>{f.name}</strong>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', width: '100%' }}>
+                    <span className="craft-step-num">{step.num}</span>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {step.duration}
+                    </span>
                   </div>
-                  <ArrowUpRight size={18} style={{ flexShrink: 0 }} />
+                  <strong className="serif" style={{ fontSize: 18, lineHeight: 1.25 }}>
+                    {step.title}
+                  </strong>
+                  <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.65 }}>
+                    {step.summary}
+                  </p>
                 </button>
               ))}
             </div>
 
-            <div className="fabric-stage">
-              <div className="fabric-stage-img">
-                <img key={fabric.image} src={fabric.image} alt={fabric.name} />
-              </div>
-              <div className="fabric-stage-body">
-                <div>
-                  <span className="eyebrow" style={{ color: 'var(--champagne)' }}>
-                    {fabric.origin} · {fabric.weight}
-                  </span>
-                  <h3 className="serif" style={{ fontSize: 26, margin: '8px 0 12px', color: '#fff', fontWeight: 500 }}>
-                    {fabric.name}
-                  </h3>
-                  <p style={{ margin: 0, fontSize: 14, lineHeight: 1.75, color: 'rgba(245,242,236,0.82)' }}>
-                    {fabric.summary}
-                  </p>
-                </div>
-
-                <div style={{ display: 'grid', gap: 12 }}>
-                  {fabric.metrics.map((m) => (
-                    <div className="fabric-meter-row" key={m.label}>
-                      <div className="fabric-meter-head">
-                        <span>{m.label}</span>
-                        <strong className="num" style={{ color: 'var(--champagne)' }}>{m.value}%</strong>
-                      </div>
-                      <div className="fabric-meter-track">
-                        <div className="fabric-meter-fill" style={{ width: `${m.value}%` }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <Link to={`/shop?category=${fabric.categorySlug}`} className="btn-lux champagne sm">
-                  {fabric.categoryCta} <ArrowRight size={14} />
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. Interactive 4-Step Craftsmanship Process */}
-      <section className="section">
-        <div className="container">
-          <div className="section-head">
-            <div>
-              <span className="eyebrow">Quy trình chế tác tại Atelier</span>
-              <h2 className="section-title">Từ thước vải thô đến phom dáng hoàn hảo</h2>
-            </div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: 'var(--stone)' }}>
-              <Scissors size={16} color="#785f36" /> Chọn từng công đoạn để xem chi tiết
-            </div>
-          </div>
-
-          <div className="craft-steps-grid">
-            {CRAFT_STEPS.map((step, idx) => (
-              <button
-                key={step.num}
-                type="button"
-                className={`craft-step-card${activeStepIdx === idx ? ' active' : ''}`}
-                onClick={() => setActiveStepIdx(idx)}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', width: '100%' }}>
-                  <span className="craft-step-num">{step.num}</span>
-                  <span className="muted" style={{ fontSize: 12 }}>{step.duration}</span>
-                </div>
-                <strong className="serif" style={{ fontSize: 19, lineHeight: 1.25 }}>{step.title}</strong>
-                <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.65 }}>
-                  {step.summary}
-                </p>
-              </button>
-            ))}
-          </div>
-
-          <div
-            className="panel-box"
-            style={{
-              marginTop: 20,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 20,
-              flexWrap: 'wrap',
-              border: '1px solid var(--line)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14, maxWidth: 740 }}>
-              <Sparkles size={20} color="#785f36" style={{ flexShrink: 0 }} />
-              <div style={{ fontSize: 14, lineHeight: 1.65 }}>
-                <strong>Giai đoạn {activeStep.num} · {activeStep.title}:</strong>{' '}
+            <div className="ed-step-callout">
+              <div style={{ maxWidth: 740, fontSize: 14, lineHeight: 1.7 }}>
+                <strong>
+                  Giai đoạn {activeStep.num} · {activeStep.title}:
+                </strong>{' '}
                 <span className="muted">{activeStep.detail}</span>
               </div>
-            </div>
-            <Link to="/contact" className="btn-lux sm">
-              Đặt lịch trải nghiệm <ArrowRight size={14} />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. Single Storefront in Quảng Ngãi */}
-      <section className="section section-white">
-        <div className="container">
-          <div className="section-head">
-            <div>
-              <span className="eyebrow">Không gian trải nghiệm</span>
-              <h2 className="section-title">Cửa hàng NOIRÉ tại TP. Quảng Ngãi</h2>
-            </div>
-            <Link to="/contact" className="section-link">
-              Đặt lịch ghé cửa hàng <ArrowRight size={14} />
-            </Link>
-          </div>
-
-          <article className="boutique-card" style={{ maxWidth: 880 }}>
-            <div className="boutique-card-media">
-              <img src="/images/hero-smoking.jpg" alt="NOIRÉ Chi nhánh TP. Quảng Ngãi" loading="lazy" />
-            </div>
-            <div className="boutique-card-body">
-              <div>
-                <span className="eyebrow">Quảng Ngãi · Chi nhánh duy nhất</span>
-                <h3 className="serif" style={{ fontSize: 26, margin: '6px 0 12px' }}>NOIRÉ 128 Quang Trung</h3>
-                <div style={{ display: 'grid', gap: 8, fontSize: 14, color: 'var(--stone)' }}>
-                  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <MapPin size={15} color="#785f36" /> 128 Quang Trung, P. Lê Hồng Phong, TP. Quảng Ngãi
-                  </span>
-                  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <Clock size={15} color="#785f36" /> 08:30 – 21:00 tất cả các ngày trong tuần
-                  </span>
-                </div>
-              </div>
-              <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.7 }}>
-                Không gian thử đồ thoải mái với trọn bộ {products.length > 0 ? `${products.length} ` : ''}thiết kế quần áo nam, khu chọn vải trực tiếp và hỗ trợ chỉnh phom miễn phí trong 30 ngày.
-              </p>
-              <Link to="/contact" className="btn-lux outline sm" style={{ alignSelf: 'flex-start' }}>
-                Xem chỉ đường &amp; Đặt lịch <ArrowRight size={14} />
+              <Link to="/contact" className="orv-btn-solid">
+                <span>Đặt lịch trải nghiệm</span>
+                <span className="orv-btn-disc" aria-hidden="true">
+                  <ArrowUpRight size={14} />
+                </span>
               </Link>
             </div>
-          </article>
-        </div>
-      </section>
-    </>
+          </div>
+        </section>
+
+        {/* Single Storefront in Quảng Ngãi */}
+        <section className="section section-white">
+          <div className="container">
+            <div className="section-head">
+              <div>
+                <span className="ed-index">[ 04 ] · CỬA HÀNG DUY NHẤT</span>
+                <h2 className="section-title">Không gian NOIRÉ tại TP. Quảng Ngãi</h2>
+              </div>
+              <Link to="/contact" className="section-link">
+                Đặt lịch ghé cửa hàng <ArrowRight size={14} />
+              </Link>
+            </div>
+
+            <article className="ed-flagship-card">
+              <div className="ed-flagship-media">
+                <img src="/images/prod-knit.jpg" alt="NOIRÉ Chi nhánh TP. Quảng Ngãi" loading="lazy" />
+              </div>
+              <div className="ed-flagship-body">
+                <div>
+                  <span className="orv-dot-label">
+                    <i aria-hidden="true" /> QUẢNG NGÃI · CHI NHÁNH DUY NHẤT
+                  </span>
+                  <h3 className="serif" style={{ fontSize: 28, margin: '10px 0 14px', letterSpacing: '-0.03em' }}>
+                    NOIRÉ — 128 Quang Trung
+                  </h3>
+                  <div style={{ display: 'grid', gap: 9, fontSize: 14, color: 'var(--stone)' }}>
+                    <span style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
+                      <MapPin size={15} color="#0e0e0e" /> 128 Quang Trung, P. Lê Hồng Phong, TP. Quảng Ngãi
+                    </span>
+                    <span style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
+                      <Clock size={15} color="#0e0e0e" /> 08:30 – 21:00 tất cả các ngày trong tuần
+                    </span>
+                  </div>
+                </div>
+                <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.75 }}>
+                  Không gian thử đồ yên tĩnh với trọn bộ {catalogCount} thiết kế quần áo nam, khu xem chất liệu trực tiếp và hỗ trợ chỉnh phom miễn phí trong 30 ngày.
+                </p>
+                <Link to="/contact" className="orv-btn-solid" style={{ alignSelf: 'flex-start' }}>
+                  <span>Xem chỉ đường &amp; Đặt lịch</span>
+                  <span className="orv-btn-disc" aria-hidden="true">
+                    <ArrowUpRight size={14} />
+                  </span>
+                </Link>
+              </div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </div>
   )
 }

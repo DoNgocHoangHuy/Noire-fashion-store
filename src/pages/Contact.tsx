@@ -2,8 +2,19 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowRight, ArrowUpRight, Check, CheckCircle2, ChevronDown, Clock, Copy, Mail, MapPin, MessageSquare, Phone, Scissors,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Copy,
+  Mail,
+  MapPin,
+  MessageSquare,
+  Phone,
+  Scissors,
 } from 'lucide-react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { apiRequest } from '../api'
 import { useStore } from '../context/StoreContext'
 
@@ -23,7 +34,7 @@ const SUPPORT_TOPICS = [
 ] as const
 
 const STORE_INFO = {
-  name: 'NOIRÉ — Chi nhánh Quảng Ngãi',
+  name: 'NOIRÉ — 128 Quang Trung',
   address: '128 Quang Trung, Phường Lê Hồng Phong, TP. Quảng Ngãi, Tỉnh Quảng Ngãi',
   phone: '0255 382 8686',
   email: 'lienhe@noire-atelier.vn',
@@ -80,6 +91,7 @@ function isValidVnPhone(phone: string): boolean {
 
 export function Contact() {
   const { currentUser, notify } = useStore()
+  const reduceMotion = useReducedMotion()
   const [mode, setMode] = useState<'fitting' | 'inquiry'>('inquiry')
   const [date, setDate] = useState(tomorrowLocalIso())
   const [slot, setSlot] = useState<(typeof TIME_SLOTS)[number]>('15:30')
@@ -154,242 +166,324 @@ export function Contact() {
   }
 
   return (
-    <div className="page-offset" style={{ paddingBottom: 88 }}>
-      <div className="container">
-        <div className="sub-hero">
-          <span className="eyebrow">Cửa hàng duy nhất tại Quảng Ngãi</span>
-          <h1>Liên hệ &amp; Đặt lịch ghé shop</h1>
-          <p className="muted" style={{ maxWidth: 600, margin: 0 }}>
-            Gửi câu hỏi về sản phẩm, đơn hàng hoặc hẹn trước khung giờ thử đồ tại cửa hàng NOIRÉ TP. Quảng Ngãi.
-          </p>
-        </div>
+    <div className="ed-page-paper">
+      {/* 1. Calm Studio Paper Header */}
+      <section className="ed-sub-banner">
+        <div className="container">
+          <div className="ed-sub-banner-top">
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <span className="orv-dot-label">
+                <i aria-hidden="true" /> (QUẢNG NGÃI · CHI NHÁNH DUY NHẤT)
+              </span>
+              <h1 className="ed-sub-title">LIÊN HỆ &amp; ĐẶT LỊCH</h1>
+              <p className="ed-sub-lead">
+                Gửi câu hỏi về sản phẩm, đơn hàng hoặc hẹn trước khung giờ thử đồ tại cửa hàng NOIRÉ TP. Quảng Ngãi.
+              </p>
+            </motion.div>
 
-        <div className="contact-studio-grid">
-          {/* Left: Calm, Practical Inquiry / Booking Form */}
-          <div className="panel-box" style={{ padding: '30px 28px' }}>
-            <div className="contact-mode-tabs" role="tablist" aria-label="Chọn hình thức liên hệ">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'inquiry'}
-                className={`contact-mode-tab${mode === 'inquiry' ? ' active' : ''}`}
-                onClick={() => { setMode('inquiry'); setSubmittedReceipt(null) }}
-              >
-                <MessageSquare size={15} /> Gửi tin nhắn hỗ trợ
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'fitting'}
-                className={`contact-mode-tab${mode === 'fitting' ? ' active' : ''}`}
-                onClick={() => { setMode('fitting'); setSubmittedReceipt(null) }}
-              >
-                <Scissors size={15} /> Hẹn giờ thử đồ tại shop
-              </button>
+            <motion.div
+              className="ed-ct-quick-pills"
+              initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <span className="ed-ct-status-pill">
+                <i className={storeOpen ? 'is-open' : 'is-closed'} aria-hidden="true" />
+                {storeOpen ? 'Đang mở cửa · 08:30 – 21:00' : 'Đã đóng cửa · Mở lại 08:30'}
+              </span>
+              <div className="ed-ct-pill-row">
+                <a href="tel:02553828686" className="ed-ct-action-pill num">
+                  <Phone size={14} /> {STORE_INFO.phone}
+                </a>
+                <button
+                  type="button"
+                  className="ed-ct-action-pill"
+                  onClick={() => copyText('email', STORE_INFO.email)}
+                >
+                  {copied === 'email' ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{STORE_INFO.email}</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Sculpted Alabaster Contact Sheet */}
+      <div className="ed-sub-sheet">
+        <div className="container" style={{ paddingTop: 48, paddingBottom: 92 }}>
+          <div className="contact-studio-grid">
+            {/* Left: Quiet, Architectural Form Card */}
+            <div className="ed-ct-form-card">
+              <div className="ed-ct-tabs" role="tablist" aria-label="Chọn hình thức liên hệ">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'inquiry'}
+                  className={`ed-ct-tab${mode === 'inquiry' ? ' is-active' : ''}`}
+                  onClick={() => {
+                    setMode('inquiry')
+                    setSubmittedReceipt(null)
+                  }}
+                >
+                  <MessageSquare size={15} /> Gửi tin nhắn hỗ trợ
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'fitting'}
+                  className={`ed-ct-tab${mode === 'fitting' ? ' is-active' : ''}`}
+                  onClick={() => {
+                    setMode('fitting')
+                    setSubmittedReceipt(null)
+                  }}
+                >
+                  <Scissors size={15} /> Hẹn giờ thử đồ tại shop
+                </button>
+              </div>
+
+              {submittedReceipt ? (
+                <div style={{ textAlign: 'center', padding: '32px 16px', display: 'grid', gap: 14 }}>
+                  <CheckCircle2 size={44} color="#0e0e0e" strokeWidth={1.5} style={{ margin: '0 auto' }} />
+                  <h2 className="serif" style={{ fontSize: 26, margin: 0, letterSpacing: '-0.02em' }}>
+                    {submittedReceipt.mode === 'fitting' ? 'Đã ghi nhận lịch hẹn của bạn' : 'Cảm ơn bạn đã liên hệ'}
+                  </h2>
+                  <p className="muted" style={{ maxWidth: 440, margin: '0 auto', lineHeight: 1.7 }}>
+                    Chào <strong>{submittedReceipt.name}</strong>, nội dung <strong>{submittedReceipt.summary}</strong>
+                    {submittedReceipt.dateTime ? ` (${submittedReceipt.dateTime})` : ''} đã được gửi tới cửa hàng NOIRÉ Quảng Ngãi.
+                  </p>
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn-lux sm" onClick={() => setSubmittedReceipt(null)}>
+                      Gửi nội dung khác
+                    </button>
+                    <Link to="/shop" className="btn-lux outline sm">
+                      Xem sản phẩm
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handleSubmit(e)}>
+                  {mode === 'fitting' ? (
+                    <>
+                      <div className="form-2">
+                        <div className="field-lux">
+                          <label htmlFor="ct-date">Ngày dự kiến ghé *</label>
+                          <input
+                            id="ct-date"
+                            type="date"
+                            required
+                            min={todayLocalIso()}
+                            value={date}
+                            onChange={(e) => setDate(e.target.value)}
+                          />
+                        </div>
+                        <div className="field-lux">
+                          <label htmlFor="ct-service">Nhu cầu tại cửa hàng</label>
+                          <select id="ct-service" value={service} onChange={(e) => setService(e.target.value)}>
+                            {FITTING_SERVICES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="field-lux">
+                        <label>Khung giờ thuận tiện</label>
+                        <div className="slot-chip-grid">
+                          {TIME_SLOTS.map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              className={`slot-chip num${slot === t ? ' active' : ''}`}
+                              onClick={() => setSlot(t)}
+                            >
+                              {t}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="field-lux">
+                      <label htmlFor="ct-topic">Chủ đề hỗ trợ</label>
+                      <select id="ct-topic" value={topic} onChange={(e) => setTopic(e.target.value)}>
+                        {SUPPORT_TOPICS.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="form-2">
+                    <div className="field-lux">
+                      <label htmlFor="ct-name">Họ và tên *</label>
+                      <input
+                        id="ct-name"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Nguyễn Minh Tuấn"
+                      />
+                    </div>
+                    <div className="field-lux">
+                      <label htmlFor="ct-phone">Số điện thoại *</label>
+                      <input
+                        id="ct-phone"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="0912345678"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="field-lux">
+                    <label htmlFor="ct-email">Email *</label>
+                    <input
+                      id="ct-email"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="tenban@email.com"
+                    />
+                  </div>
+
+                  <div className="field-lux">
+                    <label htmlFor="ct-msg">
+                      {mode === 'fitting' ? 'Ghi chú mẫu hoặc size bạn muốn thử (tuỳ chọn)' : 'Nội dung tin nhắn *'}
+                    </label>
+                    <textarea
+                      id="ct-msg"
+                      rows={4}
+                      required={mode === 'inquiry'}
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      placeholder={
+                        mode === 'fitting'
+                          ? 'Ví dụ: Mình muốn thử áo sơ mi cỡ M và quần âu cỡ 31...'
+                          : 'Nhập mã đơn hàng hoặc câu hỏi cần shop hỗ trợ...'
+                      }
+                    />
+                  </div>
+
+                  <button type="submit" className="orv-btn-solid ed-ct-submit" disabled={sending}>
+                    <span>
+                      {sending
+                        ? 'Đang gửi…'
+                        : mode === 'fitting'
+                          ? `Xác nhận lịch hẹn lúc ${slot}`
+                          : 'Gửi tin nhắn hỗ trợ'}
+                    </span>
+                    <span className="orv-btn-disc" aria-hidden="true">
+                      <ArrowUpRight size={14} />
+                    </span>
+                  </button>
+                </form>
+              )}
             </div>
 
-            {submittedReceipt ? (
-              <div style={{ textAlign: 'center', padding: '28px 16px', display: 'grid', gap: 14 }}>
-                <CheckCircle2 size={44} color="#785f36" strokeWidth={1.5} style={{ margin: '0 auto' }} />
-                <h2 className="serif" style={{ fontSize: 26, margin: 0 }}>
-                  {submittedReceipt.mode === 'fitting' ? 'Đã ghi nhận lịch hẹn của bạn' : 'Cảm ơn bạn đã liên hệ'}
+            {/* Right: Obsidian Single-Boutique Card — Quảng Ngãi */}
+            <aside className="ed-ct-store-dark">
+              <div>
+                <span className="ed-index ed-index--light">[ 01 ] · ĐỊA CHỈ CỬA HÀNG</span>
+                <h2 className="serif" style={{ fontSize: 25, margin: '4px 0 0', fontWeight: 500, color: '#F5F2EC' }}>
+                  {STORE_INFO.name}
                 </h2>
-                <p className="muted" style={{ maxWidth: 440, margin: '0 auto', lineHeight: 1.7 }}>
-                  Chào <strong>{submittedReceipt.name}</strong>, nội dung <strong>{submittedReceipt.summary}</strong>
-                  {submittedReceipt.dateTime ? ` (${submittedReceipt.dateTime})` : ''} đã được gửi tới cửa hàng NOIRÉ Quảng Ngãi.
-                </p>
-                <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
-                  <button type="button" className="btn-lux sm" onClick={() => setSubmittedReceipt(null)}>
-                    Gửi nội dung khác
-                  </button>
-                  <Link to="/shop" className="btn-lux outline sm">
-                    Xem sản phẩm
-                  </Link>
+              </div>
+
+              <div className="boutique-visual-box" style={{ marginBottom: 0, borderColor: 'rgba(255,255,255,0.14)' }}>
+                <img src="/images/atelier-craft.jpg" alt="Cửa hàng NOIRÉ TP. Quảng Ngãi" />
+                <div className="boutique-status-badge">
+                  <span style={{ width: 7, height: 7, borderRadius: '50%', background: storeOpen ? '#4ade80' : '#f59e0b' }} />
+                  <span>{storeOpen ? 'Đang mở cửa · 08:30 – 21:00' : 'Đã đóng cửa · Mở lại 08:30'}</span>
                 </div>
               </div>
-            ) : (
-              <form onSubmit={(e) => void handleSubmit(e)}>
-                {mode === 'fitting' ? (
-                  <>
-                    <div className="form-2">
-                      <div className="field-lux">
-                        <label htmlFor="ct-date">Ngày dự kiến ghé *</label>
-                        <input
-                          id="ct-date"
-                          type="date"
-                          required
-                          min={todayLocalIso()}
-                          value={date}
-                          onChange={(e) => setDate(e.target.value)}
-                        />
-                      </div>
-                      <div className="field-lux">
-                        <label htmlFor="ct-service">Nhu cầu tại cửa hàng</label>
-                        <select id="ct-service" value={service} onChange={(e) => setService(e.target.value)}>
-                          {FITTING_SERVICES.map((s) => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </div>
-                    </div>
 
-                    <div className="field-lux">
-                      <label>Khung giờ thuận tiện</label>
-                      <div className="slot-chip-grid">
-                        {TIME_SLOTS.map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            className={`slot-chip num${slot === t ? ' active' : ''}`}
-                            onClick={() => setSlot(t)}
-                          >
-                            {t}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="field-lux">
-                    <label htmlFor="ct-topic">Chủ đề hỗ trợ</label>
-                    <select id="ct-topic" value={topic} onChange={(e) => setTopic(e.target.value)}>
-                      {SUPPORT_TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
-                  </div>
-                )}
-
-                <div className="form-2">
-                  <div className="field-lux">
-                    <label htmlFor="ct-name">Họ và tên *</label>
-                    <input id="ct-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Nguyễn Minh Tuấn" />
-                  </div>
-                  <div className="field-lux">
-                    <label htmlFor="ct-phone">Số điện thoại *</label>
-                    <input id="ct-phone" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0912345678" />
-                  </div>
+              <div className="ed-ct-info-rows">
+                <div>
+                  <MapPin size={15} color="#C5AE87" style={{ flexShrink: 0, marginTop: 3 }} />
+                  <span>{STORE_INFO.address}</span>
                 </div>
-
-                <div className="field-lux">
-                  <label htmlFor="ct-email">Email *</label>
-                  <input id="ct-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tenban@email.com" />
+                <div>
+                  <Phone size={15} color="#C5AE87" style={{ flexShrink: 0 }} />
+                  <a href="tel:02553828686" className="num" style={{ fontWeight: 600, color: '#F5F2EC' }}>
+                    {STORE_INFO.phone}
+                  </a>
                 </div>
-
-                <div className="field-lux">
-                  <label htmlFor="ct-msg">
-                    {mode === 'fitting' ? 'Ghi chú mẫu hoặc size bạn muốn thử (tuỳ chọn)' : 'Nội dung tin nhắn *'}
-                  </label>
-                  <textarea
-                    id="ct-msg"
-                    rows={4}
-                    required={mode === 'inquiry'}
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder={
-                      mode === 'fitting'
-                        ? 'Ví dụ: Mình muốn thử áo sơ mi cỡ M và quần âu cỡ 31...'
-                        : 'Nhập mã đơn hàng hoặc câu hỏi cần shop hỗ trợ...'
-                    }
-                  />
+                <div>
+                  <Mail size={15} color="#C5AE87" style={{ flexShrink: 0 }} />
+                  <span>{STORE_INFO.email}</span>
                 </div>
+                <div>
+                  <Clock size={15} color="#C5AE87" style={{ flexShrink: 0 }} />
+                  <span>{STORE_INFO.hours}</span>
+                </div>
+              </div>
 
-                <button type="submit" className="btn-lux full" disabled={sending}>
-                  {sending
-                    ? 'Đang gửi…'
-                    : mode === 'fitting'
-                      ? `Đặt lịch hẹn lúc ${slot}`
-                      : 'Gửi tin nhắn'}
-                  {!sending && <ArrowRight size={15} />}
+              <div className="ed-ct-store-actions">
+                <a href={STORE_INFO.mapsUrl} target="_blank" rel="noreferrer" className="orv-btn-ivory full">
+                  <span>Mở Google Maps</span>
+                  <span className="orv-btn-disc-dark" aria-hidden="true">
+                    <ArrowUpRight size={14} />
+                  </span>
+                </a>
+                <button
+                  type="button"
+                  className="ed-ct-copy-btn"
+                  onClick={() => copyText('addr', STORE_INFO.address)}
+                  aria-label="Sao chép địa chỉ cửa hàng"
+                  title="Sao chép địa chỉ"
+                >
+                  {copied === 'addr' ? <Check size={15} /> : <Copy size={15} />}
                 </button>
-              </form>
-            )}
+              </div>
+            </aside>
           </div>
 
-          {/* Right: Single Store Card — Quảng Ngãi */}
-          <div className="panel-box" style={{ padding: '28px 26px', display: 'grid', gap: 16 }}>
-            <div>
-              <span className="eyebrow">Địa chỉ cửa hàng</span>
-              <h2 className="serif" style={{ fontSize: 24, margin: '6px 0 0', fontWeight: 600 }}>
-                {STORE_INFO.name}
+          {/* 3. Hairline Editorial FAQ Section */}
+          <section style={{ marginTop: 80 }}>
+            <div style={{ marginBottom: 28 }}>
+              <span className="ed-index">[ 02 ] · HỖ TRỢ NHANH</span>
+              <h2 className="section-title" style={{ fontSize: 'clamp(26px, 3vw, 38px)' }}>
+                Câu hỏi thường gặp
               </h2>
             </div>
 
-            <div className="boutique-visual-box" style={{ marginBottom: 0 }}>
-              <img src="/images/hero-smoking.jpg" alt="Cửa hàng NOIRÉ TP. Quảng Ngãi" />
-              <div className="boutique-status-badge">
-                <span style={{ width: 7, height: 7, borderRadius: '50%', background: storeOpen ? '#4ade80' : '#f59e0b' }} />
-                <span>{storeOpen ? 'Đang mở cửa · 08:30 – 21:00' : 'Đã đóng cửa · Mở lại lúc 08:30'}</span>
-              </div>
+            <div className="ed-faq-list">
+              {FAQS.map((item, idx) => {
+                const isOpen = openFaq === idx
+                return (
+                  <div key={item.q} className={`ed-faq-row${isOpen ? ' is-open' : ''}`}>
+                    <button
+                      type="button"
+                      className="ed-faq-trigger"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                    >
+                      <span className="ed-faq-num num">0{idx + 1}</span>
+                      <span className="ed-faq-q">{item.q}</span>
+                      <ChevronDown
+                        size={18}
+                        className="ed-faq-icon"
+                        style={{ transform: isOpen ? 'rotate(180deg)' : 'none' }}
+                      />
+                    </button>
+                    {isOpen && <div className="ed-faq-body">{item.a}</div>}
+                  </div>
+                )
+              })}
             </div>
-
-            <div style={{ display: 'grid', gap: 10, fontSize: 14, color: 'var(--stone)' }}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                <MapPin size={16} color="#785f36" style={{ flexShrink: 0, marginTop: 3 }} />
-                <span>{STORE_INFO.address}</span>
-              </div>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <Phone size={15} color="#785f36" />
-                <a href="tel:02553828686" className="num" style={{ fontWeight: 600, color: 'var(--charcoal)' }}>
-                  {STORE_INFO.phone}
-                </a>
-              </div>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <Mail size={15} color="#785f36" />
-                <span>{STORE_INFO.email}</span>
-              </div>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <Clock size={15} color="#785f36" />
-                <span>{STORE_INFO.hours}</span>
-              </div>
-            </div>
-
-            <div style={{ paddingTop: 14, borderTop: '1px solid var(--line)', display: 'grid', gridTemplateColumns: '1fr auto', gap: 10 }}>
-              <a href={STORE_INFO.mapsUrl} target="_blank" rel="noreferrer" className="btn-lux outline sm full">
-                Mở bản đồ Google Maps <ArrowUpRight size={14} />
-              </a>
-              <button
-                type="button"
-                className="btn-lux outline sm"
-                onClick={() => copyText('addr', STORE_INFO.address)}
-                aria-label="Sao chép địa chỉ cửa hàng"
-              >
-                {copied === 'addr' ? <Check size={14} /> : <Copy size={14} />}
-              </button>
-            </div>
-          </div>
+          </section>
         </div>
-
-        {/* Clean FAQ Section */}
-        <section style={{ marginTop: 72 }}>
-          <div style={{ marginBottom: 24 }}>
-            <span className="eyebrow">Thông tin thêm</span>
-            <h2 className="section-title" style={{ fontSize: 'clamp(26px, 2.8vw, 34px)' }}>Câu hỏi thường gặp</h2>
-          </div>
-
-          <div className="faq-list" style={{ margin: 0, maxWidth: '100%' }}>
-            {FAQS.map((item, idx) => {
-              const isOpen = openFaq === idx
-              return (
-                <div key={item.q} className="faq-card">
-                  <button
-                    type="button"
-                    className="faq-trigger"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpenFaq(isOpen ? -1 : idx)}
-                  >
-                    <span>{item.q}</span>
-                    <ChevronDown
-                      size={18}
-                      style={{
-                        flexShrink: 0,
-                        transform: isOpen ? 'rotate(180deg)' : 'none',
-                        transition: 'transform 220ms var(--ease)',
-                      }}
-                    />
-                  </button>
-                  {isOpen && <div className="faq-body">{item.a}</div>}
-                </div>
-              )
-            })}
-          </div>
-        </section>
       </div>
     </div>
   )

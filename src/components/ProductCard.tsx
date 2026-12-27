@@ -54,10 +54,10 @@ export function ProductCard({
   return (
     <motion.article
       className="prod-card"
-      initial={{ opacity: 0, y: 18 }}
+      initial={{ opacity: 0.96, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
-      transition={{ duration: 0.48, delay: Math.min(index * 0.05, 0.2), ease: [0.22, 1, 0.36, 1] }}
+      viewport={{ once: true, amount: 0.01 }}
+      transition={{ duration: 0.36, delay: Math.min(index * 0.03, 0.12), ease: [0.22, 1, 0.36, 1] }}
     >
       <div
         className="prod-media"
@@ -71,7 +71,7 @@ export function ProductCard({
               src={displayImage}
               alt={`${product.name} - ${activeVariant?.name ?? ''}`}
               className="prod-img-primary"
-              loading="lazy"
+              loading={index < 4 ? 'eager' : 'lazy'}
             />
           ) : (
             <MediaPlaceholder />

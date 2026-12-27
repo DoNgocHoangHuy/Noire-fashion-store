@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Grid2X2, LayoutGrid, Search, SlidersHorizontal, X } from 'lucide-react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { apiRequest } from '../api'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
@@ -26,6 +27,7 @@ const PAGE_SIZE = 12
 
 export function Shop() {
   const { products: allProducts, categories } = useStore()
+  const reduceMotion = useReducedMotion()
   const [params, setParams] = useSearchParams()
   const [cols, setCols] = useState<3 | 4>(3)
   const [filtered, setFiltered] = useState<Product[]>(allProducts)
@@ -97,10 +99,18 @@ export function Shop() {
     let active = true
     setLoading(true)
     apiRequest<Product[]>(`/api/products?${qs.toString()}`)
-      .then((rows) => { if (active) setFiltered(rows) })
-      .catch(() => { if (active) setFiltered([]) })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
+      .then((rows) => {
+        if (active) setFiltered(rows)
+      })
+      .catch(() => {
+        if (active) setFiltered([])
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
   }, [category, size, colorGroup, priceId, search, sort])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
@@ -116,257 +126,381 @@ export function Shop() {
   if (activePriceLabel) activeChips.push({ label: activePriceLabel, clear: () => setFilter({ price: null }) })
   if (size) activeChips.push({ label: `Cỡ ${size}`, clear: () => setFilter({ size: null }) })
   if (activeColorLabel) activeChips.push({ label: `Màu ${activeColorLabel}`, clear: () => setFilter({ colorGroup: null }) })
-  if (search) activeChips.push({ label: `"${search}"`, clear: () => { setSearchInput(''); setFilter({ search: null }) } })
+  if (search)
+    activeChips.push({
+      label: `"${search}"`,
+      clear: () => {
+        setSearchInput('')
+        setFilter({ search: null })
+      },
+    })
 
   return (
-    <div className="page-offset" style={{ paddingBottom: 88 }}>
-      <div className="container">
-        <div className="sub-hero">
-          <span className="eyebrow">Danh mục quần áo nam · {allProducts.length} thiết kế</span>
-          <h1>{activeCategoryName ?? 'Cửa hàng quần áo nam'}</h1>
-          <p className="muted" style={{ maxWidth: 620, margin: 0 }}>
-            Chọn chấm màu trực tiếp trên thẻ sản phẩm để xem từng phiên bản màu sắc.
-          </p>
-        </div>
+    <div className="ed-page-paper">
+      {/* Studio Paper Architectural Header */}
+      <section className="ed-sub-banner">
+        <div className="container">
+          <div className="ed-sub-banner-top">
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <span className="orv-dot-label">
+                <i aria-hidden="true" /> (CATALOG · {allProducts.length || 64} THIẾT KẾ)
+              </span>
+              <h1 className="ed-sub-title">
+                {activeCategoryName ?? 'CỬA HÀNG'}
+                <sup className="ed-sub-sup num">({filtered.length})</sup>
+              </h1>
+              <p className="ed-sub-lead">
+                Tuyển tập quần áo nam chuẩn phom — chọn chấm màu ngay trên từng thẻ sản phẩm để xem trực tiếp các phiên bản màu sắc.
+              </p>
+            </motion.div>
 
-        {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
-
-        <div className="shop-layout">
-          <aside className={`filter-panel${drawerOpen ? ' open' : ''}`} aria-label="Bộ lọc sản phẩm">
-            <div className="filter-drawer-head">
-              <strong className="serif" style={{ fontSize: 20 }}>Bộ lọc sản phẩm</strong>
-              <button type="button" className="icon-action" onClick={() => setDrawerOpen(false)} aria-label="Đóng bộ lọc">
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="filter-block">
-              <h4><label htmlFor="shop-search-input">Tìm nhanh</label></h4>
-              <div style={{ position: 'relative' }}>
-                <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--stone)' }} />
-                <input
-                  id="shop-search-input"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="ao thun, quan dui, suit..."
-                  style={{ width: '100%', height: 40, padding: '0 12px 0 34px', borderRadius: 8, border: '1px solid var(--line-strong)', background: 'var(--ivory-soft)', fontSize: 13 }}
-                />
-              </div>
-            </div>
-
-            <div className="filter-block">
-              <h4>Danh mục quần áo</h4>
-              <div className="filter-list">
+            <motion.div
+              className="ed-shop-hero-search"
+              initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <label htmlFor="shop-hero-search" className="sr-only">
+                Tìm kiếm quần áo
+              </label>
+              <Search size={16} className="ed-shop-search-icon" aria-hidden="true" />
+              <input
+                id="shop-hero-search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Tìm nhanh: áo thun, quần đùi, suit..."
+              />
+              {searchInput && (
                 <button
                   type="button"
-                  className={`filter-btn${category === 'all' ? ' active' : ''}`}
-                  onClick={() => setFilter({ category: null, size: null })}
+                  className="ed-shop-search-clear"
+                  onClick={() => {
+                    setSearchInput('')
+                    setFilter({ search: null })
+                  }}
+                  aria-label="Xoá từ khoá tìm kiếm"
                 >
-                  <span>Tất cả quần áo</span>
-                  <span className="num">{allProducts.length}</span>
+                  <X size={14} />
                 </button>
-                {categories.map((c) => (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    className={`filter-btn${category === c.slug ? ' active' : ''}`}
-                    onClick={() => setFilter({ category: c.slug, size: null })}
-                  >
-                    <span>{c.name}</span>
-                    <span className="num">{allProducts.filter((p) => p.category === c.slug).length}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+              )}
+            </motion.div>
+          </div>
 
-            <div className="filter-block">
-              <h4>Khoảng giá</h4>
-              <div className="filter-list">
-                {PRICE_RANGES.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    className={`filter-btn${priceId === r.id ? ' active' : ''}`}
-                    onClick={() => setFilter({ price: r.id })}
-                  >
-                    <span>{r.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="filter-block">
-              <h4>Kích cỡ</h4>
-              <div className="chip-row">
-                {sizeOptions.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`size-chip${size === s ? ' active' : ''}`}
-                    onClick={() => setFilter({ size: size === s ? null : s })}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="filter-block">
-              <h4>Nhóm màu sắc</h4>
-              <div className="color-ring-list" style={{ gap: 8 }}>
-                {COLOR_GROUPS.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className={`color-ring-item${colorGroup === c.id ? ' active' : ''}`}
-                    style={{ padding: '4px 10px 4px 5px', fontSize: 12.5 }}
-                    onClick={() => setFilter({ colorGroup: colorGroup === c.id ? null : c.id })}
-                  >
-                    <span className="color-ring-swatch" style={{ width: 16, height: 16, background: c.hex }} />
-                    <span>{c.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="filter-drawer-foot">
+          {/* Horizontal Quick Category Pill Strip */}
+          <div className="ed-cat-rail" role="navigation" aria-label="Chọn nhanh danh mục">
+            <button
+              type="button"
+              className={`ed-cat-pill${category === 'all' ? ' is-active' : ''}`}
+              onClick={() => setFilter({ category: null, size: null })}
+            >
+              <span>Tất cả</span>
+              <em className="num">{allProducts.length}</em>
+            </button>
+            {categories.map((c) => (
               <button
+                key={c.slug}
                 type="button"
-                className="btn-lux sm full"
-                onClick={() => setDrawerOpen(false)}
+                className={`ed-cat-pill${category === c.slug ? ' is-active' : ''}`}
+                onClick={() => setFilter({ category: c.slug, size: null })}
               >
-                Áp dụng bộ lọc ({filtered.length} mẫu)
+                <span>{c.name}</span>
+                <em className="num">{allProducts.filter((p) => p.category === c.slug).length}</em>
               </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Sculpted Alabaster Storefront Sheet */}
+      <div className="ed-sub-sheet">
+        <div className="container" style={{ paddingTop: 28, paddingBottom: 92 }}>
+          {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
+
+          <div className="shop-layout">
+            <aside className={`filter-panel ed-filter-rail${drawerOpen ? ' open' : ''}`} aria-label="Bộ lọc sản phẩm">
+              <div className="filter-drawer-head">
+                <strong className="serif" style={{ fontSize: 19 }}>
+                  Bộ lọc sản phẩm
+                </strong>
+                <button
+                  type="button"
+                  className="icon-action"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Đóng bộ lọc"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="filter-block">
+                <h4>
+                  <label htmlFor="shop-search-input">Tìm nhanh</label>
+                </h4>
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={14}
+                    style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--stone)' }}
+                  />
+                  <input
+                    id="shop-search-input"
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    placeholder="ao thun, quan dui, suit..."
+                    className="ed-filter-input"
+                  />
+                </div>
+              </div>
+
+              <div className="filter-block">
+                <h4>Danh mục quần áo</h4>
+                <div className="filter-list">
+                  <button
+                    type="button"
+                    className={`filter-btn${category === 'all' ? ' active' : ''}`}
+                    onClick={() => setFilter({ category: null, size: null })}
+                  >
+                    <span>Tất cả quần áo</span>
+                    <span className="num">{allProducts.length}</span>
+                  </button>
+                  {categories.map((c) => (
+                    <button
+                      key={c.slug}
+                      type="button"
+                      className={`filter-btn${category === c.slug ? ' active' : ''}`}
+                      onClick={() => setFilter({ category: c.slug, size: null })}
+                    >
+                      <span>{c.name}</span>
+                      <span className="num">{allProducts.filter((p) => p.category === c.slug).length}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="filter-block">
+                <h4>Khoảng giá</h4>
+                <div className="filter-list">
+                  {PRICE_RANGES.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className={`filter-btn${priceId === r.id ? ' active' : ''}`}
+                      onClick={() => setFilter({ price: r.id })}
+                    >
+                      <span>{r.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="filter-block">
+                <h4>Kích cỡ</h4>
+                <div className="chip-row">
+                  {sizeOptions.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className={`size-chip${size === s ? ' active' : ''}`}
+                      onClick={() => setFilter({ size: size === s ? null : s })}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="filter-block">
+                <h4>Nhóm màu sắc</h4>
+                <div className="color-ring-list" style={{ gap: 8 }}>
+                  {COLOR_GROUPS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`color-ring-item${colorGroup === c.id ? ' active' : ''}`}
+                      style={{ padding: '4px 10px 4px 5px', fontSize: 12.5 }}
+                      onClick={() => setFilter({ colorGroup: colorGroup === c.id ? null : c.id })}
+                    >
+                      <span className="color-ring-swatch" style={{ width: 16, height: 16, background: c.hex }} />
+                      <span>{c.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="filter-drawer-foot">
+                <button type="button" className="btn-lux sm full" onClick={() => setDrawerOpen(false)}>
+                  Áp dụng bộ lọc ({filtered.length} mẫu)
+                </button>
+                {activeChips.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-lux outline sm full"
+                    onClick={() => {
+                      setSearchInput('')
+                      setParams(new URLSearchParams(), { replace: true })
+                      setDrawerOpen(false)
+                    }}
+                  >
+                    Xoá toàn bộ bộ lọc
+                  </button>
+                )}
+              </div>
+
               {activeChips.length > 0 && (
                 <button
                   type="button"
-                  className="btn-lux outline sm full"
-                  onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }); setDrawerOpen(false) }}
+                  className="btn-lux outline sm full desktop-clear-filters"
+                  onClick={() => {
+                    setSearchInput('')
+                    setParams(new URLSearchParams(), { replace: true })
+                  }}
                 >
                   Xoá toàn bộ bộ lọc
                 </button>
               )}
-            </div>
+            </aside>
 
-            {activeChips.length > 0 && (
-              <button
-                type="button"
-                className="btn-lux outline sm full desktop-clear-filters"
-                onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }) }}
-              >
-                Xoá toàn bộ bộ lọc
-              </button>
-            )}
-          </aside>
-
-          <div>
-            <div className="shop-bar">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn-lux outline sm mobile-filter-trigger"
-                  onClick={() => setDrawerOpen(true)}
-                >
-                  <SlidersHorizontal size={14} /> Bộ lọc{activeChips.length > 0 ? ` (${activeChips.length})` : ''}
-                </button>
-                <div className="muted" style={{ fontSize: 13.5 }}>
-                  {loading
-                    ? 'Đang tải sản phẩm…'
-                    : <>Hiển thị <strong style={{ color: 'var(--charcoal)' }}>{pageItems.length}</strong> / {filtered.length} mẫu</>}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <select
-                  className="select-lux"
-                  value={sort}
-                  onChange={(e) => setFilter({ sort: e.target.value })}
-                  aria-label="Sắp xếp sản phẩm"
-                >
-                  <option value="newest">Sắp xếp: Mới nhất</option>
-                  <option value="best">Sắp xếp: Bán chạy nhất</option>
-                  <option value="price-asc">Giá: Thấp đến cao</option>
-                  <option value="price-desc">Giá: Cao đến thấp</option>
-                </select>
-
-                <button
-                  type="button"
-                  className="size-chip desktop-only-grid-toggle"
-                  onClick={() => setCols(cols === 3 ? 4 : 3)}
-                  title="Chuyển lưới 3 / 4 cột"
-                  aria-label="Chuyển kiểu lưới"
-                >
-                  {cols === 3 ? <LayoutGrid size={15} /> : <Grid2X2 size={15} />}
-                </button>
-              </div>
-            </div>
-
-            {activeChips.length > 0 && (
-              <div className="active-filter-chips" aria-label="Bộ lọc đang áp dụng">
-                {activeChips.map((ch) => (
-                  <button key={ch.label} type="button" className="active-chip" onClick={ch.clear}>
-                    <span>{ch.label}</span>
-                    <X size={13} />
+            <div>
+              <div className="shop-bar ed-shop-toolbar">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-lux sm mobile-filter-trigger"
+                    onClick={() => setDrawerOpen(true)}
+                  >
+                    <SlidersHorizontal size={14} /> Bộ lọc{activeChips.length > 0 ? ` (${activeChips.length})` : ''}
                   </button>
-                ))}
-                <button
-                  type="button"
-                  className="active-chip"
-                  style={{ borderStyle: 'dashed', color: 'var(--stone)' }}
-                  onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }) }}
-                >
-                  Xoá tất cả
-                </button>
-              </div>
-            )}
-
-            {pageItems.length === 0 && !loading ? (
-              <div className="panel-box" style={{ textAlign: 'center', padding: '64px 24px' }}>
-                <p className="muted" style={{ marginBottom: 20 }}>Không có mẫu quần áo phù hợp với bộ lọc hiện tại.</p>
-                <button type="button" className="btn-lux" onClick={() => { setSearchInput(''); setParams(new URLSearchParams(), { replace: true }) }}>
-                  Xem toàn bộ {allProducts.length} mẫu
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className={`product-grid${cols === 3 ? ' cols-3' : ''}`} style={{ opacity: loading ? 0.55 : 1, transition: 'opacity 180ms' }}>
-                  {pageItems.map((p, idx) => (
-                    <ProductCard key={p.id} product={p} index={idx} activeColorGroup={colorGroup || undefined} />
-                  ))}
+                  <div className="muted" style={{ fontSize: 13.5 }}>
+                    {loading ? (
+                      'Đang tải sản phẩm…'
+                    ) : (
+                      <>
+                        Hiển thị <strong style={{ color: 'var(--obsidian)' }}>{pageItems.length}</strong> /{' '}
+                        <span className="num">{filtered.length}</span> thiết kế
+                      </>
+                    )}
+                  </div>
                 </div>
 
-                {totalPages > 1 && (
-                  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 42, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn-lux outline sm"
-                      disabled={safePage <= 1}
-                      onClick={() => { setFilter({ page: String(safePage - 1) }); window.scrollTo({ top: 180, behavior: 'smooth' }) }}
-                    >
-                      ‹ Trước
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <select
+                    className="select-lux"
+                    value={sort}
+                    onChange={(e) => setFilter({ sort: e.target.value })}
+                    aria-label="Sắp xếp sản phẩm"
+                  >
+                    <option value="newest">Sắp xếp: Mới nhất</option>
+                    <option value="best">Sắp xếp: Bán chạy nhất</option>
+                    <option value="price-asc">Giá: Thấp đến cao</option>
+                    <option value="price-desc">Giá: Cao đến thấp</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    className="size-chip desktop-only-grid-toggle"
+                    onClick={() => setCols(cols === 3 ? 4 : 3)}
+                    title="Chuyển lưới 3 / 4 cột"
+                    aria-label="Chuyển kiểu lưới"
+                  >
+                    {cols === 3 ? <LayoutGrid size={15} /> : <Grid2X2 size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              {activeChips.length > 0 && (
+                <div className="active-filter-chips" aria-label="Bộ lọc đang áp dụng">
+                  {activeChips.map((ch) => (
+                    <button key={ch.label} type="button" className="active-chip" onClick={ch.clear}>
+                      <span>{ch.label}</span>
+                      <X size={13} />
                     </button>
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className={`size-chip${safePage === n ? ' active' : ''}`}
-                        onClick={() => { setFilter({ page: String(n) }); window.scrollTo({ top: 180, behavior: 'smooth' }) }}
-                      >
-                        {n}
-                      </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="active-chip"
+                    style={{ borderStyle: 'dashed', color: 'var(--stone)' }}
+                    onClick={() => {
+                      setSearchInput('')
+                      setParams(new URLSearchParams(), { replace: true })
+                    }}
+                  >
+                    Xoá tất cả
+                  </button>
+                </div>
+              )}
+
+              {pageItems.length === 0 && !loading ? (
+                <div className="panel-box" style={{ textAlign: 'center', padding: '64px 24px', border: '1px solid var(--line)', boxShadow: 'none' }}>
+                  <p className="muted" style={{ marginBottom: 20 }}>
+                    Không có mẫu quần áo phù hợp với bộ lọc hiện tại.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-lux"
+                    onClick={() => {
+                      setSearchInput('')
+                      setParams(new URLSearchParams(), { replace: true })
+                    }}
+                  >
+                    Xem toàn bộ {allProducts.length} mẫu
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div
+                    className={`product-grid${cols === 3 ? ' cols-3' : ''}`}
+                    style={{ opacity: loading ? 0.55 : 1, transition: 'opacity 180ms' }}
+                  >
+                    {pageItems.map((p, idx) => (
+                      <ProductCard key={p.id} product={p} index={idx} activeColorGroup={colorGroup || undefined} />
                     ))}
-                    <button
-                      type="button"
-                      className="btn-lux outline sm"
-                      disabled={safePage >= totalPages}
-                      onClick={() => { setFilter({ page: String(safePage + 1) }); window.scrollTo({ top: 180, behavior: 'smooth' }) }}
-                    >
-                      Sau ›
-                    </button>
                   </div>
-                )}
-              </>
-            )}
+
+                  {totalPages > 1 && (
+                    <div className="ed-pagination">
+                      <button
+                        type="button"
+                        className="btn-lux outline sm"
+                        disabled={safePage <= 1}
+                        onClick={() => {
+                          setFilter({ page: String(safePage - 1) })
+                          window.scrollTo({ top: 180, behavior: 'smooth' })
+                        }}
+                      >
+                        ‹ Trước
+                      </button>
+                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`ed-page-dot num${safePage === n ? ' is-active' : ''}`}
+                          onClick={() => {
+                            setFilter({ page: String(n) })
+                            window.scrollTo({ top: 180, behavior: 'smooth' })
+                          }}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="btn-lux outline sm"
+                        disabled={safePage >= totalPages}
+                        onClick={() => {
+                          setFilter({ page: String(safePage + 1) })
+                          window.scrollTo({ top: 180, behavior: 'smooth' })
+                        }}
+                      >
+                        Sau ›
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
