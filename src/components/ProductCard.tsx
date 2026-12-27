@@ -33,7 +33,6 @@ export function ProductCard({
   const [selectedColorIdx, setSelectedColorIdx] = useState(0)
   const [hovered, setHovered] = useState(false)
 
-  // Automatically preview the swatch matching an active color filter on /shop
   useEffect(() => {
     if (!activeColorGroup) {
       setSelectedColorIdx(0)
@@ -55,10 +54,10 @@ export function ProductCard({
   return (
     <motion.article
       className="prod-card"
-      initial={{ opacity: 0, y: 22 }}
+      initial={{ opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{ duration: 0.5, delay: Math.min(index * 0.06, 0.24), ease: [0.22, 1, 0.36, 1] }}
+      viewport={{ once: true, amount: 0.12 }}
+      transition={{ duration: 0.48, delay: Math.min(index * 0.05, 0.2), ease: [0.22, 1, 0.36, 1] }}
     >
       <div
         className="prod-media"
@@ -90,7 +89,7 @@ export function ProductCard({
           onClick={() => void toggleWishlist(product.id)}
           aria-label={isWished ? 'Bỏ yêu thích' : 'Thêm yêu thích'}
         >
-          <Heart size={15} fill={isWished ? 'currentColor' : 'none'} />
+          <Heart size={14} fill={isWished ? 'currentColor' : 'none'} />
         </button>
 
         <div className="prod-quick">
@@ -121,15 +120,8 @@ export function ProductCard({
       </div>
 
       <div className="prod-info">
-        <span className="prod-cat">{product.categoryLabel}</span>
-        <Link to={`/product/${product.slug}`} className="prod-name">
-          {product.name}
-        </Link>
-        <div className="prod-price-row">
-          <div className="num">
-            <span className="prod-price">{formatVnd(product.price)}</span>
-            {product.compareAtPrice && <span className="prod-compare">{formatVnd(product.compareAtPrice)}</span>}
-          </div>
+        <div className="prod-meta-top">
+          <span className="prod-cat">{product.categoryLabel}</span>
           <div className="color-dots" aria-label="Chọn màu nhanh">
             {product.colors.map((c, idx) => (
               <button
@@ -144,6 +136,15 @@ export function ProductCard({
                 <span className="color-dot" style={{ background: c.hex }} />
               </button>
             ))}
+          </div>
+        </div>
+        <Link to={`/product/${product.slug}`} className="prod-name">
+          {product.name}
+        </Link>
+        <div className="prod-price-row">
+          <div className="num">
+            <span className="prod-price">{formatVnd(product.price)}</span>
+            {product.compareAtPrice && <span className="prod-compare">{formatVnd(product.compareAtPrice)}</span>}
           </div>
         </div>
       </div>
