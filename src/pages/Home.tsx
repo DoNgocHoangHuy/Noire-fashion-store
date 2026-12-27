@@ -1,12 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Ruler } from 'lucide-react'
-import { motion, useReducedMotion } from 'framer-motion'
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUpRight,
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  RefreshCw,
+  Ruler,
+  ShoppingBag,
+  Truck,
+} from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { apiRequest, formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
+import type { CategorySlug, Product } from '../types'
 
 const HERO_EDITORIAL_IMG =
   'https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/7dc8b8f3-4ccb-4599-8ce4-7f7c7881bad9.webp'
@@ -26,6 +40,189 @@ const MANIFESTO_WORDS =
   'Chúng tôi tin rằng phong thái đích thực không đến từ những chi tiết phô trương, mà từ đường vai chuẩn xác, độ rủ tự nhiên của sợi vải và sự tự tin tĩnh lặng khi bạn bước vào bất kỳ không gian nào.'.split(
     ' ',
   )
+
+/* ---------- 1. Occasion Wardrobe Matrix ---------- */
+interface OccasionEdit {
+  id: string
+  label: string
+  index: string
+  tagline: string
+  shopQuery: string
+  categories: CategorySlug[]
+  preferredSkus: string[]
+}
+
+const OCCASION_EDITS: OccasionEdit[] = [
+  {
+    id: 'evening',
+    label: 'Tiệc tối & Sự kiện',
+    index: '01',
+    tagline: 'Tuxedo ve lụa satin, suit 3 mảnh len Biella và sơ mi dạ tiệc chuẩn phom cho không gian trang trọng.',
+    shopQuery: '/shop?category=suits',
+    categories: ['suits', 'long-sleeve'],
+    preferredSkus: ['NR-SU-01', 'NR-SU-03', 'NR-SU-04', 'NR-LS-06'],
+  },
+  {
+    id: 'office',
+    label: 'Công sở chuẩn mực',
+    index: '02',
+    tagline: 'Blazer cấu trúc vai mềm phối sơ mi cotton Ai Cập Giza 87 và quần âu đứng phom suốt ngày làm việc.',
+    shopQuery: '/shop?category=long-sleeve',
+    categories: ['long-sleeve', 'suits', 'trousers'],
+    preferredSkus: ['NR-SU-02', 'NR-LS-01', 'NR-LS-03', 'NR-TR-08'],
+  },
+  {
+    id: 'winter',
+    label: 'Thu – Đông giữ ấm',
+    index: '03',
+    tagline: 'Phối lớp gọn gàng giữa áo len Cashmere 2-ply, áo khoác chống nước và quần nhung tăm ấm áp.',
+    shopQuery: '/shop?category=outerwear',
+    categories: ['outerwear', 'long-sleeve', 'trousers'],
+    preferredSkus: ['NR-OW-02', 'NR-LS-02', 'NR-LS-04', 'NR-OW-04'],
+  },
+  {
+    id: 'weekend',
+    label: 'Cuối tuần tối giản',
+    index: '04',
+    tagline: 'Áo thun Supima 260gsm, polo dệt kim Ý và quần tối giản nhẹ tênh cho nhịp sống thư thái.',
+    shopQuery: '/shop?category=short-sleeve',
+    categories: ['short-sleeve', 'trousers', 'shorts'],
+    preferredSkus: ['NR-SS-01', 'NR-SS-02', 'NR-SS-03', 'NR-SS-05'],
+  },
+]
+
+/* ---------- 2. Contextual Shop The Look Outfits (Verified Garment-to-Photo Mapping) ---------- */
+interface LookPin {
+  sku: string
+  num: string
+  x: number
+  y: number
+  role: string
+}
+
+interface CuratedLook {
+  id: string
+  code: string
+  title: string
+  season: string
+  image: string
+  summary: string
+  pins: LookPin[]
+}
+
+const CURATED_LOOKS: CuratedLook[] = [
+  {
+    id: 'smoking',
+    code: 'LOOK 01',
+    title: 'Dạ Tiệc Le Smoking',
+    season: 'Lễ phục tối · Thu – Đông 2026',
+    image: '/images/hero-smoking.jpg',
+    summary: 'Cấu trúc tuxedo ve nhọn lụa satin đi cùng sơ mi lụa trắng sứ tạo tỷ lệ vai đứng sắc nét.',
+    pins: [
+      { sku: 'NR-SU-01', num: '01', x: 41, y: 52, role: 'Bộ lễ phục chính' },
+      { sku: 'NR-LS-06', num: '02', x: 60, y: 34, role: 'Sơ mi mặc trong' },
+    ],
+  },
+  {
+    id: 'cashmere',
+    code: 'LOOK 02',
+    title: 'Cashmere Thu – Đông',
+    season: 'Phối lớp len Ý · 2026',
+    image: '/images/prod-knit.jpg',
+    summary: 'Áo len cổ lọ Cashmere 2-ply màu trắng ngà kết hợp quần dài tối màu mang lại cảm giác ấm áp mà nhẹ vai.',
+    pins: [
+      { sku: 'NR-LS-02', num: '01', x: 47, y: 42, role: 'Áo len cổ lọ' },
+      { sku: 'NR-TR-10', num: '02', x: 52, y: 71, role: 'Quần dài phối cùng' },
+    ],
+  },
+  {
+    id: 'tailoring',
+    code: 'LOOK 03',
+    title: 'Công Sở May Đo',
+    season: 'Sartorial Daily · 2026',
+    image: '/images/blazer-black.jpg',
+    summary: 'Blazer đen len Ý vai mềm phối sơ mi cotton Ai Cập Giza 87 và quần dài phom thẳng cho ngày họp quan trọng.',
+    pins: [
+      { sku: 'NR-SU-02', num: '01', x: 34, y: 48, role: 'Áo khoác Blazer' },
+      { sku: 'NR-LS-01', num: '02', x: 54, y: 28, role: 'Sơ mi công sở' },
+      { sku: 'NR-TR-08', num: '03', x: 52, y: 71, role: 'Quần dài may đo' },
+    ],
+  },
+]
+
+/* ---------- 3. Quiet Luxury Palette Moods ---------- */
+const PALETTE_MOODS = [
+  {
+    id: 'den',
+    name: 'Đen Obsidian',
+    code: '#15171E',
+    note: 'Tuxedo, Blazer len Ý & áo thun Heavyweight tối giản',
+    keywords: ['den', 'obsidian', 'midnight', 'charcoal'],
+  },
+  {
+    id: 'trang',
+    name: 'Trắng Ngà & Kem',
+    code: '#EDE8DF',
+    note: 'Cashmere 2-ply nguyên bản, sơ mi Giza 87 & Supima',
+    keywords: ['trang', 'kem', 'ivory', 'alabaster'],
+  },
+  {
+    id: 'xanh',
+    name: 'Xanh Navy Đêm',
+    code: '#1E3A6D',
+    note: 'Suit doanh nhân Biella, polo dệt kim & sơ mi kẻ sọc',
+    keywords: ['xanh', 'navy', 'cobalt', 'chambray', 'olive', 'caro'],
+  },
+  {
+    id: 'be',
+    name: 'Be Cát & Khaki',
+    code: '#B8956A',
+    note: 'Quần âu linen, chino chuẩn phom & áo khoác đất nung',
+    keywords: ['be', 'camel', 'khaki', 'vang', 'cat', 'nau'],
+  },
+  {
+    id: 'do',
+    name: 'Đỏ Rượu Bordeaux',
+    code: '#63161C',
+    note: 'Điểm nhấn polo Piqué cổ Đức và lớp phối Thu – Đông',
+    keywords: ['do', 'bordeaux', 'ruou'],
+  },
+] as const
+
+/* ---------- 4. Atelier Editorial Journal ---------- */
+const JOURNAL_STORIES = [
+  {
+    num: '01',
+    tag: 'CHẤT LIỆU',
+    readTime: '3 phút đọc',
+    title: 'Cách nhận biết len Virgin Super 130s và sợi pha công nghiệp',
+    excerpt: 'Độ đàn hồi tự nhiên sau khi nắm nhẹ, độ thoáng khí vùng vai và lý do sợi len chải kỹ giữ phom bền bỉ nhiều năm.',
+    image: '/images/knit-black.jpg',
+    to: '/about#atelier-fabrics',
+  },
+  {
+    num: '02',
+    tag: 'TỶ LỆ PHOM DÁNG',
+    readTime: '4 phút đọc',
+    title: 'Quy tắc độ dài tay áo vest và nếp rủ ống quần âu chuẩn mực',
+    excerpt: 'Chỉ 1.5 cm cổ tay áo sơ mi lộ ra và độ chạm nhẹ trên mu giày tạo nên khác biệt lớn trong tổng thể bộ suit.',
+    image: '/images/trousers-beige.jpg',
+    to: '/collections',
+  },
+  {
+    num: '03',
+    tag: 'DỊCH VỤ TẠI SHOP',
+    readTime: '128 Quang Trung',
+    title: 'Trải nghiệm thử đồ riêng & chỉnh phom miễn phí 30 ngày tại Quảng Ngãi',
+    excerpt: 'Đặt trước khung giờ để đội ngũ NOIRÉ chuẩn bị sẵn mẫu và cỡ đồ phù hợp vóc dáng của bạn ngay khi ghé shop.',
+    image: '/images/atelier-craft.jpg',
+    to: '/contact',
+  },
+] as const
+
+function normVi(s: string): string {
+  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+}
 
 function computeSmartSize(height: number, weight: number, fit: 'slim' | 'regular' | 'relaxed') {
   const score = (height - 165) * 0.45 + (weight - 58) * 0.85 + (fit === 'relaxed' ? 6 : fit === 'slim' ? -4 : 0)
@@ -107,7 +304,7 @@ function ScrollManifesto() {
 }
 
 export function Home() {
-  const { products, categories, notify } = useStore()
+  const { products, categories, addToCart, notify } = useStore()
   const reduceMotion = useReducedMotion()
 
   const [email, setEmail] = useState('')
@@ -118,6 +315,12 @@ export function Home() {
   const [parallaxY, setParallaxY] = useState(0)
 
   const [spotlightIdx, setSpotlightIdx] = useState(0)
+  const [activeOccasionId, setActiveOccasionId] = useState<string>(OCCASION_EDITS[0].id)
+  const [activeLookId, setActiveLookId] = useState<string>(CURATED_LOOKS[0].id)
+  const [activePinNum, setActivePinNum] = useState<string>('01')
+  const [lookSizes, setLookSizes] = useState<Record<string, string>>({})
+  const [activePaletteId, setActivePaletteId] = useState<(typeof PALETTE_MOODS)[number]['id']>('den')
+
   const [height, setHeight] = useState(175)
   const [weight, setWeight] = useState(70)
   const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'relaxed'>('regular')
@@ -125,8 +328,8 @@ export function Home() {
   const isOpenNow = useMemo(() => isBoutiqueOpenNow(), [])
 
   const spotlightList = useMemo(() => {
-    const preferredSkus = ['NR-SU-01', 'NR-LS-01', 'NR-SU-02', 'NR-OT-01']
-    const picked: typeof products = []
+    const preferredSkus = ['NR-SU-01', 'NR-LS-02', 'NR-SU-02', 'NR-OW-02']
+    const picked: Product[] = []
     for (const sku of preferredSkus) {
       const found = products.find((p) => p.sku === sku && p.colors[0]?.image)
       if (found) picked.push(found)
@@ -150,6 +353,91 @@ export function Home() {
         .slice(0, 4),
     [products],
   )
+
+  // Occasion Wardrobe Products (verified images prioritized)
+  const activeOccasion = OCCASION_EDITS.find((o) => o.id === activeOccasionId) ?? OCCASION_EDITS[0]
+  const occasionProducts = useMemo(() => {
+    const picked: Product[] = []
+    for (const sku of activeOccasion.preferredSkus) {
+      const found = products.find((p) => p.sku === sku && p.colors[0]?.image)
+      if (found) picked.push(found)
+    }
+    if (picked.length < 4) {
+      for (const p of products) {
+        if (picked.length >= 4) break
+        if (
+          activeOccasion.categories.includes(p.category) &&
+          p.colors[0]?.image &&
+          !picked.some((x) => x.id === p.id)
+        ) {
+          picked.push(p)
+        }
+      }
+    }
+    return picked.slice(0, 4)
+  }, [activeOccasion, products])
+
+  // Shop The Look resolved products
+  const activeLook = CURATED_LOOKS.find((l) => l.id === activeLookId) ?? CURATED_LOOKS[0]
+  const activeLookItems = useMemo(() => {
+    return activeLook.pins
+      .map((pin) => {
+        const prod = products.find((p) => p.sku === pin.sku)
+        return prod ? { pin, product: prod } : null
+      })
+      .filter((x): x is { pin: LookPin; product: Product } => x !== null)
+  }, [activeLook, products])
+
+  const lookTotal = useMemo(
+    () => activeLookItems.reduce((sum, item) => sum + item.product.price, 0),
+    [activeLookItems],
+  )
+
+  // Quiet Luxury Palette Explorer products (deduplicated by photo & diversified across categories)
+  const activePalette = PALETTE_MOODS.find((m) => m.id === activePaletteId) ?? PALETTE_MOODS[0]
+  const paletteProducts = useMemo(() => {
+    const candidates = products
+      .map((p) => {
+        const matchedColor = p.colors.find((c) => {
+          if (!c.image) return false
+          const n = normVi(c.name)
+          return activePalette.keywords.some((kw) => n.includes(kw))
+        })
+        return matchedColor ? { product: p, img: matchedColor.image } : null
+      })
+      .filter((x): x is { product: Product; img: string } => x !== null)
+
+    const picked: Product[] = []
+    const seenImgs = new Set<string>()
+    const seenCats = new Set<string>()
+
+    // Pass 1: prefer unique photo AND unique category for editorial variety
+    for (const c of candidates) {
+      if (picked.length >= 4) break
+      if (!seenImgs.has(c.img) && !seenCats.has(c.product.category)) {
+        seenImgs.add(c.img)
+        seenCats.add(c.product.category)
+        picked.push(c.product)
+      }
+    }
+    // Pass 2: fill remaining slots with unique photos
+    for (const c of candidates) {
+      if (picked.length >= 4) break
+      if (!seenImgs.has(c.img) && !picked.some((x) => x.id === c.product.id)) {
+        seenImgs.add(c.img)
+        picked.push(c.product)
+      }
+    }
+    // Pass 3: fallback if a niche color (like Bordeaux) has fewer unique photos
+    for (const c of candidates) {
+      if (picked.length >= 4) break
+      if (!picked.some((x) => x.id === c.product.id)) {
+        picked.push(c.product)
+      }
+    }
+    return picked
+  }, [activePalette, products])
+
   const fitResult = computeSmartSize(height, weight, fitPref)
 
   // Subtle 0.1x scroll drift on hero portrait (disabled on reduced motion / mobile)
@@ -184,6 +472,30 @@ export function Home() {
     return () => window.clearInterval(id)
   }, [reduceMotion, spotlightList.length])
 
+  function getSelectedLookSize(prod: Product): string {
+    return lookSizes[prod.id] ?? prod.sizes[Math.min(1, prod.sizes.length - 1)] ?? prod.sizes[0] ?? 'M'
+  }
+
+  function handleAddSingleLookItem(prod: Product) {
+    const size = getSelectedLookSize(prod)
+    const variant = prod.colors[0]
+    addToCart(prod.id, size, variant?.name ?? 'Mặc định', variant?.image || '', 1)
+  }
+
+  function handleAddCompleteLook() {
+    let addedCount = 0
+    for (const { product } of activeLookItems) {
+      const size = getSelectedLookSize(product)
+      const variant = product.colors[0]
+      if (addToCart(product.id, size, variant?.name ?? 'Mặc định', variant?.image || '', 1)) {
+        addedCount++
+      }
+    }
+    if (addedCount > 0) {
+      notify(`Đã thêm trọn bộ "${activeLook.title}" (${addedCount} món) vào giỏ hàng.`, 'gold')
+    }
+  }
+
   async function handleSubscribe(e: FormEvent) {
     e.preventDefault()
     if (!email.trim()) return
@@ -208,7 +520,6 @@ export function Home() {
     <>
       {/* 1. ORVANTE-INSPIRED MONOCHROME EDITORIAL HERO */}
       <section className="orv-hero">
-        {/* Centered studio portrait seamlessly edge-blended into #dadada paper */}
         <div
           className="orv-hero-subject-wrap"
           style={parallaxY ? { transform: `translate3d(-50%, ${parallaxY}px, 0)` } : undefined}
@@ -224,7 +535,6 @@ export function Home() {
             }}
           />
 
-          {/* Signature floating dark-glass NOIRÉ Brand Plate centered on the jacket */}
           <div className="orv-brand-plate-pos">
             <motion.a
               href="#manifesto"
@@ -246,7 +556,6 @@ export function Home() {
             </motion.a>
           </div>
 
-          {/* Quiet atelier fabric wordmarks across the lower hem */}
           <div className="orv-hem-marks" aria-hidden="true">
             <span>BIELLA WOOL</span>
             <span>·</span>
@@ -256,9 +565,7 @@ export function Home() {
           </div>
         </div>
 
-        {/* Editorial 3-zone foreground grid */}
         <div className="orv-hero-grid">
-          {/* Left Column: Monumental Display Title + About + CTA + Duo Proof Frame */}
           <div className="orv-hero-left">
             <div className="orv-hero-head">
               <h1 className="orv-hero-title">
@@ -293,9 +600,7 @@ export function Home() {
                 <span className="orv-dot-label">
                   <i aria-hidden="true" /> (ATELIER)
                 </span>
-                <p>
-                  Trang phục nam may đo sắc nét từ len Ý, cashmere 2-ply và cotton Ai Cập.
-                </p>
+                <p>Trang phục nam may đo sắc nét từ len Ý, cashmere 2-ply và cotton Ai Cập.</p>
                 <div className="orv-cta-group">
                   <Link to="/shop" className="orv-btn-solid">
                     <span>Khám phá cửa hàng</span>
@@ -303,15 +608,14 @@ export function Home() {
                       <ArrowUpRight size={14} />
                     </span>
                   </Link>
-                  <a href="#smart-fit" className="orv-btn-ghost">
-                    <Ruler size={14} />
-                    <span>Chọn size</span>
+                  <a href="#shop-the-look" className="orv-btn-ghost">
+                    <ShoppingBag size={14} />
+                    <span>Phối trọn bộ</span>
                   </a>
                 </div>
               </motion.div>
             </div>
 
-            {/* Bottom-Left Framed Architectural Duo Cards (Orvante Proof Frame) */}
             <motion.div
               className="orv-proof-tray"
               initial={reduceMotion ? false : { opacity: 0, y: 18 }}
@@ -356,7 +660,6 @@ export function Home() {
             </motion.div>
           </div>
 
-          {/* Right Column: Season Chip + Live Boutique Status + Interactive Spotlight Card */}
           <div className="orv-hero-right">
             <motion.div
               className="orv-hero-right-top"
@@ -380,7 +683,6 @@ export function Home() {
               </div>
             </motion.div>
 
-            {/* Interactive Spotlight Product Card (Powered by live SQLite catalog) */}
             {activeSpotlight && (
               <motion.div
                 className="orv-spotlight-wrap"
@@ -463,10 +765,10 @@ export function Home() {
         </div>
       </div>
 
-      {/* 3. SCROLL-REACTIVE EDITORIAL MANIFESTO (PURE BLACK) */}
+      {/* 3. SCROLL-REACTIVE EDITORIAL MANIFESTO */}
       <ScrollManifesto />
 
-      {/* 4. BORDERED ARCHITECTURAL ATELIER PANEL (ORVANTE TRUST PANEL) */}
+      {/* 4. BORDERED ARCHITECTURAL ATELIER PANEL */}
       <section className="orv-trust-section">
         <div className="container">
           <div className="orv-trust-panel">
@@ -509,7 +811,6 @@ export function Home() {
             </div>
 
             <div className="orv-trust-cards">
-              {/* Card 1: Stone-grey Catalog Overview Card */}
               <Link to="/shop" className="orv-tcard orv-tcard--stone">
                 <div className="orv-mini-grid" aria-hidden="true">
                   {ATELIER_MINI_GALLERY.map((item) => (
@@ -522,7 +823,6 @@ export function Home() {
                 </div>
               </Link>
 
-              {/* Card 2: Obsidian Atelier Standard Card */}
               <Link to="/policy/returns" className="orv-tcard orv-tcard--dark">
                 <div>
                   <strong className="num">30 Ngày</strong>
@@ -539,7 +839,6 @@ export function Home() {
                 </p>
               </Link>
 
-              {/* Card 3: Vertical Lookbook Portrait */}
               <Link to="/collections" className="orv-tcard orv-tcard--portrait">
                 <img src="/images/prod-knit.jpg" alt="Lookbook NOIRÉ 2026" loading="lazy" />
                 <div className="orv-tcard-portrait-scrim" />
@@ -553,9 +852,9 @@ export function Home() {
         </div>
       </section>
 
-      {/* 5. LIGHT ALABASTER STOREFRONT SHEET (REAL FULL-STACK E-COMMERCE) */}
+      {/* 5. LIGHT ALABASTER STOREFRONT SHEET 1 */}
       <div className="orv-store-sheet">
-        {/* New Arrivals */}
+        {/* [01] New Arrivals */}
         <section className="section">
           <div className="container">
             <div className="section-head">
@@ -575,12 +874,210 @@ export function Home() {
           </div>
         </section>
 
-        {/* Categories Bento Grid */}
+        {/* [02] NEW — Interactive Occasion Wardrobe Selector (2026 Digital Flagship Trend) */}
+        <section className="section section-white" id="occasion-edit">
+          <div className="container">
+            <div className="section-head" style={{ marginBottom: 26 }}>
+              <div>
+                <span className="ed-index">[ 02 ] · CHỌN THEO DỊP</span>
+                <h2 className="section-title">Tủ đồ cho từng bối cảnh</h2>
+              </div>
+              <Link to={activeOccasion.shopQuery} className="section-link">
+                Xem gợi ý {activeOccasion.label} <ArrowRight size={14} />
+              </Link>
+            </div>
+
+            <div className="ed-occasion-bar" role="tablist" aria-label="Chọn bối cảnh trang phục">
+              {OCCASION_EDITS.map((occ) => {
+                const isActive = occ.id === activeOccasionId
+                return (
+                  <button
+                    key={occ.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`ed-occasion-pill${isActive ? ' is-active' : ''}`}
+                    onClick={() => setActiveOccasionId(occ.id)}
+                  >
+                    <span className="num">{occ.index}</span>
+                    <span>{occ.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            <p className="ed-occasion-note">{activeOccasion.tagline}</p>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeOccasion.id}
+                className="product-grid"
+                initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduceMotion ? undefined : { opacity: 0 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {occasionProducts.map((p, idx) => (
+                  <ProductCard key={p.id} product={p} index={idx} />
+                ))}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </section>
+
+        {/* [03] NEW — Interactive Shop The Look Studio (Hotspots + Inline Size Picker + Bundle Add) */}
+        <section className="section" id="shop-the-look">
+          <div className="container">
+            <div className="section-head" style={{ marginBottom: 28 }}>
+              <div>
+                <span className="ed-index">[ 03 ] · PHỐI ĐỒ TRỌN BỘ</span>
+                <h2 className="section-title">Chạm điểm ghim — chọn size &amp; mua trọn bộ</h2>
+              </div>
+              <div className="ed-stl-switcher" role="tablist" aria-label="Chọn bộ phối đồ">
+                {CURATED_LOOKS.map((look) => (
+                  <button
+                    key={look.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={look.id === activeLookId}
+                    className={`ed-stl-tab${look.id === activeLookId ? ' is-active' : ''}`}
+                    onClick={() => {
+                      setActiveLookId(look.id)
+                      setActivePinNum('01')
+                    }}
+                  >
+                    {look.code}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ed-stl-grid">
+              {/* Left Interactive Campaign Frame with Garment Hotspots */}
+              <div className="ed-stl-stage">
+                <img key={activeLook.image} src={activeLook.image} alt={activeLook.title} />
+                <div className="ed-stl-stage-scrim" />
+
+                {activeLook.pins.map((pin) => {
+                  const isActive = activePinNum === pin.num
+                  return (
+                    <button
+                      key={`${activeLook.id}-${pin.num}`}
+                      type="button"
+                      className={`ed-stl-pin${isActive ? ' is-active' : ''}`}
+                      style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+                      onClick={() => setActivePinNum(pin.num)}
+                      aria-label={`Xem món ${pin.num}: ${pin.role}`}
+                    >
+                      <span className="num">{pin.num}</span>
+                    </button>
+                  )
+                })}
+
+                <div className="ed-stl-stage-caption">
+                  <span>{activeLook.season}</span>
+                  <strong>{activeLook.title}</strong>
+                </div>
+              </div>
+
+              {/* Right Outfit Breakdown with Explicit Per-Item Size Chips + Bundle CTA */}
+              <div className="ed-stl-panel">
+                <div className="ed-stl-panel-head">
+                  <div>
+                    <span className="ed-index">{activeLook.code} · {activeLookItems.length} MÓN PHỐI CÙNG</span>
+                    <h3 className="serif" style={{ fontSize: 28, margin: '4px 0 6px', letterSpacing: '-0.03em' }}>
+                      {activeLook.title}
+                    </h3>
+                    <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.65 }}>
+                      {activeLook.summary}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="ed-stl-items">
+                  {activeLookItems.map(({ pin, product }) => {
+                    const selectedSize = getSelectedLookSize(product)
+                    const isFocused = activePinNum === pin.num
+                    const v = product.colors[0]
+                    return (
+                      <div
+                        key={product.id}
+                        className={`ed-stl-item${isFocused ? ' is-focused' : ''}`}
+                        onMouseEnter={() => setActivePinNum(pin.num)}
+                      >
+                        <Link to={`/product/${product.slug}`} className="ed-stl-thumb">
+                          {v?.image ? (
+                            <img src={v.image} alt={product.name} loading="lazy" />
+                          ) : (
+                            <MediaPlaceholder compact style={{ width: '100%', height: '100%' }} />
+                          )}
+                          <span className="ed-stl-thumb-num num">{pin.num}</span>
+                        </Link>
+
+                        <div className="ed-stl-meta">
+                          <span className="ed-stl-role">{pin.role}</span>
+                          <Link to={`/product/${product.slug}`} className="ed-stl-name">
+                            {product.name}
+                          </Link>
+                          <div className="ed-stl-price num">{formatVnd(product.price)}</div>
+
+                          <div className="ed-stl-size-row" aria-label={`Chọn kích cỡ cho ${product.name}`}>
+                            {product.sizes.slice(0, 5).map((s) => (
+                              <button
+                                key={s}
+                                type="button"
+                                className={`ed-stl-size-chip${selectedSize === s ? ' is-active' : ''}`}
+                                onClick={() => setLookSizes((prev) => ({ ...prev, [product.id]: s }))}
+                              >
+                                {s}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="ed-stl-add-one"
+                          onClick={() => handleAddSingleLookItem(product)}
+                          aria-label={`Thêm ${product.name} cỡ ${selectedSize} vào giỏ`}
+                        >
+                          <Plus size={14} />
+                          <span>Thêm</span>
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {activeLookItems.length > 0 && (
+                  <div className="ed-stl-bundle-bar">
+                    <div>
+                      <span className="muted" style={{ fontSize: 12, display: 'block' }}>
+                        Tổng giá trị trọn bộ ({activeLookItems.length} món)
+                      </span>
+                      <strong className="num" style={{ fontSize: 20, letterSpacing: '-0.02em' }}>
+                        {formatVnd(lookTotal)}
+                      </strong>
+                    </div>
+                    <button type="button" className="orv-btn-solid" onClick={handleAddCompleteLook}>
+                      <span>Thêm trọn bộ vào giỏ</span>
+                      <span className="orv-btn-disc" aria-hidden="true">
+                        <ShoppingBag size={14} />
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* [04] Categories Bento Grid */}
         <section className="section section-white">
           <div className="container">
             <div className="section-head">
               <div>
-                <span className="ed-index">[ 02 ] · CHUYÊN MỤC</span>
+                <span className="ed-index">[ 04 ] · CHUYÊN MỤC</span>
                 <h2 className="section-title">Danh mục trang phục</h2>
               </div>
               <Link to="/shop" className="section-link">
@@ -614,13 +1111,63 @@ export function Home() {
             </div>
           </div>
         </section>
+      </div>
 
-        {/* Best Sellers */}
+      {/* 6. PURE OBSIDIAN BAND — [05] NEW QUIET LUXURY PALETTE EXPLORER */}
+      <section className="ed-palette-band" id="palette-explorer">
+        <div className="container">
+          <div className="section-head" style={{ marginBottom: 28 }}>
+            <div>
+              <span className="ed-index ed-index--light">[ 05 ] · BẢNG MÀU CHỦ ĐẠO</span>
+              <h2 className="section-title" style={{ color: '#F5F2EC' }}>
+                Khám phá tủ đồ theo sắc thái
+              </h2>
+            </div>
+            <Link to={`/shop?colorGroup=${activePalette.id}`} className="ed-link-light">
+              Xem toàn bộ gam {activePalette.name} <ArrowRight size={14} />
+            </Link>
+          </div>
+
+          <div className="ed-palette-strip" role="tablist" aria-label="Chọn bảng màu trang phục">
+            {PALETTE_MOODS.map((mood) => {
+              const isActive = mood.id === activePaletteId
+              return (
+                <button
+                  key={mood.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`ed-palette-card${isActive ? ' is-active' : ''}`}
+                  onClick={() => setActivePaletteId(mood.id)}
+                >
+                  <span className="ed-palette-swatch" style={{ background: mood.code }} aria-hidden="true" />
+                  <div className="ed-palette-copy">
+                    <strong>{mood.name}</strong>
+                    <span className="num">{mood.code}</span>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+
+          <p className="ed-palette-note">{activePalette.note}</p>
+
+          <div className="ed-palette-products">
+            {paletteProducts.map((p, idx) => (
+              <ProductCard key={`${activePalette.id}-${p.id}`} product={p} index={idx} activeColorGroup={activePalette.id} />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 7. LIGHT ALABASTER STOREFRONT SHEET 2 */}
+      <div className="orv-store-sheet">
+        {/* [06] Best Sellers */}
         <section className="section">
           <div className="container">
             <div className="section-head">
               <div>
-                <span className="ed-index">[ 03 ] · ĐƯỢC YÊU THÍCH</span>
+                <span className="ed-index">[ 06 ] · ĐƯỢC YÊU THÍCH</span>
                 <h2 className="section-title">Sản phẩm bán chạy</h2>
               </div>
               <Link to="/shop?sort=best" className="section-link">
@@ -635,12 +1182,12 @@ export function Home() {
           </div>
         </section>
 
-        {/* Smart Size Assistant */}
+        {/* [07] Smart Size Assistant */}
         <section className="section section-white" id="smart-fit">
           <div className="container">
             <div className="fit-lab">
               <div>
-                <span className="ed-index ed-index--light">[ 04 ] · TƯ VẤN KÍCH CỠ</span>
+                <span className="ed-index ed-index--light">[ 07 ] · TƯ VẤN KÍCH CỠ</span>
                 <h2 className="section-title" style={{ color: '#F5F2EC', marginBottom: 14 }}>
                   Chọn size chuẩn theo dáng người
                 </h2>
@@ -729,11 +1276,74 @@ export function Home() {
           </div>
         </section>
 
-        {/* Newsletter */}
+        {/* [08] NEW — Atelier Journal & Quiet Clienteling Strip */}
         <section className="section">
           <div className="container">
+            <div className="section-head">
+              <div>
+                <span className="ed-index">[ 08 ] · TẠP CHÍ ATELIER</span>
+                <h2 className="section-title">Cẩm nang chất liệu &amp; phom dáng</h2>
+              </div>
+              <Link to="/about" className="section-link">
+                Khám phá câu chuyện Atelier <ArrowRight size={14} />
+              </Link>
+            </div>
+
+            <div className="ed-journal-grid">
+              {JOURNAL_STORIES.map((story) => (
+                <Link key={story.num} to={story.to} className="ed-journal-card">
+                  <div className="ed-journal-media">
+                    <img src={story.image} alt={story.title} loading="lazy" />
+                    <span className="ed-journal-tag">{story.tag}</span>
+                  </div>
+                  <div className="ed-journal-body">
+                    <div className="ed-journal-meta">
+                      <span className="num">{story.num}</span>
+                      <span>·</span>
+                      <span>{story.readTime}</span>
+                    </div>
+                    <h3>{story.title}</h3>
+                    <p>{story.excerpt}</p>
+                    <span className="ed-journal-more">
+                      Đọc chi tiết <ArrowUpRight size={14} />
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+
+            {/* Quiet Clienteling Service Pillars */}
+            <div className="ed-clienteling-strip">
+              <div className="ed-client-item">
+                <Truck size={18} strokeWidth={1.6} />
+                <div>
+                  <strong>Miễn phí giao hàng toàn quốc</strong>
+                  <span>Áp dụng cho mọi đơn từ 2.000.000₫, đóng gói hộp cứng chữ ký.</span>
+                </div>
+              </div>
+              <div className="ed-client-item">
+                <RefreshCw size={18} strokeWidth={1.6} />
+                <div>
+                  <strong>Chỉnh phom &amp; đổi size 30 ngày</strong>
+                  <span>Hỗ trợ lên gấu quần, chỉnh tay áo miễn phí tại 128 Quang Trung.</span>
+                </div>
+              </div>
+              <div className="ed-client-item">
+                <Calendar size={18} strokeWidth={1.6} />
+                <div>
+                  <strong>Đặt lịch thử đồ riêng tư</strong>
+                  <span>Chọn sẵn khung giờ tại cửa hàng TP. Quảng Ngãi không cần chờ đợi.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* [09] Newsletter */}
+        <section className="section section-white" style={{ paddingTop: 48 }}>
+          <div className="container">
             <div className="newsletter-box">
-              <span className="ed-index">[ 05 ] · THÀNH VIÊN ATELIER</span>
+              <span className="ed-index">[ 09 ] · THÀNH VIÊN ATELIER</span>
               <h2 className="section-title" style={{ marginTop: 8 }}>
                 Nhận ưu đãi thành viên mới
               </h2>
@@ -760,6 +1370,11 @@ export function Home() {
           </div>
         </section>
       </div>
+
+      {/* Hidden Ruler helper link anchor compatibility */}
+      <span className="sr-only">
+        <Ruler size={1} />
+      </span>
     </>
   )
 }

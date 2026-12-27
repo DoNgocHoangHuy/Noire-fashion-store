@@ -45,6 +45,10 @@ html, body {
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+section[id],
+div[id] {
+  scroll-margin-top: 84px;
+}
 
 ::selection {
   background: rgba(14, 14, 14, 0.16);
@@ -4536,6 +4540,527 @@ button, input, select, textarea { font: inherit; color: inherit; }
   max-width: 780px;
 }
 
+/* ==========================================================================
+   HOME 2026 LUXURY FLAGSHIP MODULES (OCCASION · SHOP THE LOOK · PALETTE · JOURNAL)
+   ========================================================================== */
+
+/* [02] Occasion Wardrobe Matrix */
+.ed-occasion-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.ed-occasion-pill {
+  height: 42px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(14, 14, 14, 0.14);
+  background: var(--ivory-soft);
+  color: #363532;
+  font-size: 13.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 200ms var(--ease), color 200ms var(--ease), border-color 200ms var(--ease);
+}
+.ed-occasion-pill span:first-child {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  opacity: 0.58;
+}
+.ed-occasion-pill:hover {
+  border-color: var(--obsidian);
+  background: var(--white);
+}
+.ed-occasion-pill.is-active {
+  background: var(--obsidian);
+  border-color: var(--obsidian);
+  color: #f5f2ec;
+}
+.ed-occasion-pill.is-active span:first-child {
+  color: var(--champagne);
+  opacity: 1;
+}
+.ed-occasion-note {
+  margin: 0 0 28px;
+  max-width: 640px;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--stone);
+}
+
+/* [03] Interactive Shop The Look Studio */
+.ed-stl-switcher {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  border: 1px solid rgba(14, 14, 14, 0.1);
+}
+.ed-stl-tab {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--stone);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease), color 180ms var(--ease);
+}
+.ed-stl-tab.is-active {
+  background: var(--obsidian);
+  color: #f5f2ec;
+}
+
+.ed-stl-grid {
+  display: grid;
+  grid-template-columns: 0.94fr 1.06fr;
+  gap: 32px;
+  align-items: stretch;
+}
+.ed-stl-stage {
+  position: relative;
+  min-height: 540px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #141413;
+  border: 1px solid rgba(14, 14, 14, 0.1);
+}
+.ed-stl-stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 14%;
+}
+.ed-stl-stage-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 58%, rgba(10, 10, 10, 0.82) 100%);
+  pointer-events: none;
+}
+.ed-stl-pin {
+  position: absolute;
+  z-index: 3;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.88);
+  background: rgba(10, 10, 10, 0.64);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  transition: transform 200ms var(--ease), background-color 200ms var(--ease), color 200ms var(--ease);
+}
+.ed-stl-pin:hover,
+.ed-stl-pin.is-active {
+  background: #f5f2ec;
+  color: var(--obsidian);
+  border-color: #ffffff;
+  transform: scale(1.12);
+}
+.ed-stl-stage-caption {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: rgba(12, 12, 12, 0.72);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f5f2ec;
+}
+.ed-stl-stage-caption span {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--champagne);
+}
+.ed-stl-stage-caption strong {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.ed-stl-panel {
+  background: var(--white);
+  border: 1px solid rgba(14, 14, 14, 0.08);
+  border-radius: 20px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+}
+.ed-stl-items {
+  display: grid;
+  gap: 12px;
+}
+.ed-stl-item {
+  display: grid;
+  grid-template-columns: 78px 1fr auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--ivory-soft);
+  border: 1px solid transparent;
+  transition: border-color 200ms var(--ease), background-color 200ms var(--ease);
+}
+.ed-stl-item.is-focused {
+  background: var(--white);
+  border-color: var(--obsidian);
+}
+.ed-stl-thumb {
+  position: relative;
+  width: 78px;
+  height: 100px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--ivory-deep);
+}
+.ed-stl-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+.ed-stl-thumb-num {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(10, 10, 10, 0.82);
+  color: #f5f2ec;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+.ed-stl-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.ed-stl-role {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--champagne-dark);
+}
+.ed-stl-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--obsidian);
+  line-height: 1.3;
+}
+.ed-stl-price {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--stone);
+}
+.ed-stl-size-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.ed-stl-size-chip {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(14, 14, 14, 0.18);
+  background: var(--white);
+  color: var(--obsidian);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 160ms var(--ease), color 160ms var(--ease), border-color 160ms var(--ease);
+}
+.ed-stl-size-chip.is-active {
+  background: var(--obsidian);
+  border-color: var(--obsidian);
+  color: #f5f2ec;
+}
+.ed-stl-add-one {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(14, 14, 14, 0.2);
+  background: var(--white);
+  color: var(--obsidian);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease);
+}
+.ed-stl-add-one:hover {
+  background: var(--obsidian);
+  border-color: var(--obsidian);
+  color: #f5f2ec;
+}
+.ed-stl-bundle-bar {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+/* [05] Quiet Luxury Palette Explorer (Pure Obsidian Band) */
+.ed-palette-band {
+  background: var(--obsidian);
+  color: #f5f2ec;
+  padding: 88px 0 124px;
+}
+.ed-link-light {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f5f2ec;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(245, 242, 236, 0.35);
+  transition: color 200ms var(--ease), border-color 200ms var(--ease);
+}
+.ed-link-light:hover {
+  color: var(--champagne);
+  border-color: var(--champagne);
+}
+.ed-palette-strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.ed-palette-card {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(245, 242, 236, 0.78);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: border-color 200ms var(--ease), background-color 200ms var(--ease), transform 200ms var(--ease);
+}
+.ed-palette-card:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.06);
+  transform: translateY(-2px);
+}
+.ed-palette-card.is-active {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: var(--champagne);
+  color: #ffffff;
+}
+.ed-palette-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  flex-shrink: 0;
+}
+.ed-palette-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ed-palette-copy strong {
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ed-palette-copy span {
+  font-family: var(--font-display);
+  font-size: 11px;
+  color: rgba(245, 242, 236, 0.55);
+}
+.ed-palette-note {
+  margin: 0 0 28px;
+  font-size: 14px;
+  color: rgba(245, 242, 236, 0.72);
+}
+.ed-palette-products {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px 20px;
+}
+.ed-palette-products .prod-card {
+  background: #141413;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f5f2ec;
+}
+.ed-palette-products .prod-card:hover {
+  border-color: rgba(197, 174, 135, 0.55);
+}
+.ed-palette-products .prod-cat { color: #9c9993; }
+.ed-palette-products .prod-name,
+.ed-palette-products .prod-price { color: #f5f2ec; }
+.ed-palette-products .prod-compare { color: #8c8982; }
+.ed-palette-products .color-dot-btn.active { border-color: var(--champagne); }
+
+/* [08] Atelier Journal & Quiet Clienteling Strip */
+.ed-journal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px;
+}
+.ed-journal-card {
+  background: var(--white);
+  border: 1px solid rgba(14, 14, 14, 0.08);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 280ms var(--ease), border-color 280ms var(--ease), box-shadow 280ms var(--ease);
+}
+.ed-journal-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(14, 14, 14, 0.18);
+  box-shadow: var(--shadow-hover);
+}
+.ed-journal-media {
+  position: relative;
+  aspect-ratio: 16 / 11;
+  overflow: hidden;
+  background: var(--ivory-deep);
+}
+.ed-journal-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  transition: transform 650ms var(--ease);
+}
+.ed-journal-card:hover .ed-journal-media img { transform: scale(1.05); }
+.ed-journal-tag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(10, 10, 10, 0.8);
+  backdrop-filter: blur(8px);
+  color: #f5f2ec;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+.ed-journal-body {
+  padding: 20px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+.ed-journal-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--stone);
+}
+.ed-journal-body h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
+  color: var(--obsidian);
+}
+.ed-journal-body p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--stone);
+}
+.ed-journal-more {
+  margin-top: auto;
+  padding-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--obsidian);
+}
+
+.ed-clienteling-strip {
+  margin-top: 32px;
+  padding: 24px 28px;
+  border-radius: 16px;
+  background: var(--white);
+  border: 1px solid rgba(14, 14, 14, 0.08);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+}
+.ed-client-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  color: var(--obsidian);
+}
+.ed-client-item svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--champagne-dark);
+}
+.ed-client-item strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.ed-client-item span {
+  display: block;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--stone);
+}
+
 /* ---------- Responsive ---------- */
 @media (min-width: 961px) and (max-height: 790px) {
   .orv-hero-grid { padding: 78px 44px 20px; }
@@ -4568,7 +5093,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .auth-mode-btn { font-size: 19px; }
   .bento-cats { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
   .bento-card, .bento-card.tall, .bento-card.wide { grid-row: span 1; grid-column: span 1; aspect-ratio: 4 / 5; }
-  .look-grid, .fit-lab, .editorial-grid, .detail-grid, .two-col, .shop-layout, .atelier-manifesto-grid, .fabric-archive, .boutique-grid, .contact-studio-grid, .ed-col-hero-grid, .ed-col-panel, .ed-ab-hero-grid, .ed-ab-manifesto-grid { grid-template-columns: 1fr; }
+  .look-grid, .fit-lab, .editorial-grid, .detail-grid, .two-col, .shop-layout, .atelier-manifesto-grid, .fabric-archive, .boutique-grid, .contact-studio-grid, .ed-col-hero-grid, .ed-col-panel, .ed-ab-hero-grid, .ed-ab-manifesto-grid, .ed-stl-grid { grid-template-columns: 1fr; }
+  .ed-palette-strip { grid-template-columns: repeat(3, 1fr); }
+  .ed-palette-products { grid-template-columns: repeat(2, 1fr); }
+  .ed-journal-grid, .ed-clienteling-strip { grid-template-columns: 1fr; }
+  .ed-stl-stage { min-height: 440px; }
   .ed-col-stage { min-height: 420px; }
   .ed-col-panel { padding: 26px; }
   .ed-col-panel-visual { min-height: 300px; }
@@ -4752,6 +5281,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .ed-faq-trigger { grid-template-columns: 28px 1fr auto; gap: 10px; }
   .ed-faq-body { padding: 0 12px 18px 38px; }
 
+  .ed-occasion-bar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; -ms-overflow-style: none; }
+  .ed-occasion-bar::-webkit-scrollbar { display: none; }
+  .ed-stl-panel { padding: 20px 16px; }
+  .ed-stl-item { grid-template-columns: 64px 1fr; gap: 12px; }
+  .ed-stl-thumb { width: 64px; height: 84px; }
+  .ed-stl-add-one { grid-column: 1 / -1; justify-content: center; }
+  .ed-stl-bundle-bar .orv-btn-solid { width: 100%; }
+  .ed-palette-band { padding: 64px 0 92px; }
+  .ed-palette-strip { display: flex; overflow-x: auto; gap: 10px; scrollbar-width: none; -ms-overflow-style: none; }
+  .ed-palette-strip::-webkit-scrollbar { display: none; }
+  .ed-palette-card { flex: 0 0 184px; }
+  .ed-palette-products { grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .ed-clienteling-strip { padding: 20px 18px; gap: 18px; }
+
   .product-grid, .product-grid.cols-3, .cat-grid { grid-template-columns: repeat(2, 1fr); gap: 14px; }
   .newsletter-box { padding: 36px 20px; }
   .newsletter-form { flex-direction: column; }
@@ -4806,7 +5349,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .ed-ab-duo { grid-template-columns: 1fr; }
   .ed-col-panel { padding: 18px; }
   .ed-ab-fabric-panel { padding: 22px 16px; }
-  .product-grid, .product-grid.cols-3, .cat-grid, .footer-grid, .admin-kpi-grid, .adm-kpi-grid, .atelier-hero-metrics, .craft-steps-grid, .atelier-photo-duo, .boutique-card { grid-template-columns: 1fr; }
+  .product-grid, .product-grid.cols-3, .ed-palette-products, .cat-grid, .footer-grid, .admin-kpi-grid, .adm-kpi-grid, .atelier-hero-metrics, .craft-steps-grid, .atelier-photo-duo, .boutique-card { grid-template-columns: 1fr; }
   /* P1.5: Single-column Bento categories at <=520px so every category title displays completely */
   .bento-cats { grid-template-columns: 1fr; gap: 12px; }
   .bento-card, .bento-card.tall, .bento-card.wide { aspect-ratio: 16 / 10; min-height: 172px; }
