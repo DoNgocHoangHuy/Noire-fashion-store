@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import type { ReactNode } from 'react'
 import { apiRequest, getToken, setToken } from '../api'
 import type { CartItem, CategoryInfo, DiscountCode, Order, Product, UserProfile } from '../types'
+import { getProductVariantStock } from '../utils/inventory'
 
 interface ToastMessage {
   id: string
@@ -168,15 +169,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   function addToCart(productId: string, size: string, color: string, image: string, quantity = 1): boolean {
     const prod = products.find((p) => p.id === productId)
     if (!prod) return false
-    if (prod.stock <= 0) {
-      notify(`"${prod.name}" hiện tạm hết hàng.`, 'error')
+    const variantStock = getProductVariantStock(prod, color, size)
+    if (variantStock <= 0) {
+      notify(`"${prod.name}" (${color} · cỡ ${size}) hiện tạm hết hàng.`, 'error')
       return false
     }
     const safeQty = Math.max(1, Math.floor(quantity))
     const key = `${productId}__${size}__${color}`
-    const totalForProd = cart.filter((i) => i.productId === productId).reduce((s, i) => s + i.quantity, 0)
-    if (totalForProd + safeQty > prod.stock) {
-      notify(`"${prod.name}" chỉ còn ${prod.stock} sản phẩm trong kho (giỏ hàng đã có ${totalForProd}).`, 'error')
+    const existingQty = cart.find((i) => i.key === key)?.quantity ?? 0
+    if (existingQty + safeQty > variantStock) {
+      notify(
+        `"${prod.name}" (${color} · cỡ ${size}) chỉ còn ${variantStock} sản phẩm trong kho (giỏ hàng đã có ${existingQty}).`,
+        'error',
+      )
       return false
     }
     setCart((prev) => {
@@ -201,11 +206,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!target) return
     const prod = products.find((p) => p.id === target.productId)
     if (prod) {
-      const otherVariantsQty = cart
-        .filter((i) => i.productId === target.productId && i.key !== key)
-        .reduce((s, i) => s + i.quantity, 0)
-      if (otherVariantsQty + safeQty > prod.stock) {
-        notify(`"${prod.name}" chỉ còn tối đa ${prod.stock} sản phẩm trong kho (tính chung mọi kích cỡ).`, 'error')
+      const variantStock = getProductVariantStock(prod, target.color, target.size)
+      if (safeQty > variantStock) {
+        notify(`"${prod.name}" (${target.color} · cỡ ${target.size}) chỉ còn tối đa ${variantStock} sản phẩm trong kho.`, 'error')
         return
       }
     }

@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
+import { getProductVariantStock } from '../utils/inventory'
 import { MediaPlaceholder } from './MediaBox'
 
 const COLOR_GROUP_KEYWORDS: Record<string, string[]> = {
@@ -97,24 +98,32 @@ export function ProductCard({
             Thêm nhanh · {activeVariant?.name ?? 'Mặc định'}
           </div>
           <div className="prod-quick-sizes">
-            {product.sizes.map((size) => (
-              <button
-                key={size}
-                type="button"
-                className="size-mini"
-                onClick={() =>
-                  addToCart(
-                    product.id,
-                    size,
-                    activeVariant?.name ?? 'Mặc định',
-                    activeVariant?.image || '',
-                    1,
-                  )
-                }
-              >
-                {size}
-              </button>
-            ))}
+            {product.sizes.map((size) => {
+              const colorName = activeVariant?.name ?? 'Mặc định'
+              const sizeStock = getProductVariantStock(product, colorName, size)
+              const soldOut = sizeStock <= 0
+              return (
+                <button
+                  key={size}
+                  type="button"
+                  className="size-mini"
+                  disabled={soldOut}
+                  title={soldOut ? `Tạm hết cỡ ${size} (${colorName})` : `Còn ${sizeStock} sản phẩm`}
+                  style={soldOut ? { opacity: 0.38, textDecoration: 'line-through', cursor: 'not-allowed' } : undefined}
+                  onClick={() =>
+                    addToCart(
+                      product.id,
+                      size,
+                      colorName,
+                      activeVariant?.image || '',
+                      1,
+                    )
+                  }
+                >
+                  {size}
+                </button>
+              )
+            })}
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { ArrowRight, Minus, Plus, Tag, Trash2 } from 'lucide-react'
 import { formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
+import { getProductVariantStock } from '../utils/inventory'
 
 export function Cart() {
   const { cart, products, loadingProducts, cartSubtotal, updateCartQty, removeFromCart, validateDiscount } = useStore()
@@ -83,10 +84,8 @@ export function Cart() {
           <div className="two-col">
             <div className="panel-box" style={{ display: 'grid', gap: 18 }}>
               {resolvedRows.map(({ item, prod }) => {
-                const totalForProd = cart
-                  .filter((i) => i.productId === item.productId)
-                  .reduce((s, i) => s + i.quantity, 0)
-                const atMax = totalForProd >= prod.stock
+                const variantStock = getProductVariantStock(prod, item.color, item.size)
+                const atMax = item.quantity >= variantStock
                 return (
                   <div className="cart-row" key={item.key} style={{ gridTemplateColumns: '100px 1fr' }}>
                     {item.image || prod.images[0] ? (
@@ -125,7 +124,7 @@ export function Cart() {
                             disabled={atMax}
                             onClick={() => updateCartQty(item.key, item.quantity + 1)}
                             aria-label="Tăng số lượng"
-                            title={atMax ? `Kho chỉ còn tổng ${prod.stock} sản phẩm` : undefined}
+                            title={atMax ? `Kho chỉ còn ${variantStock} sản phẩm (${item.color} · cỡ ${item.size})` : undefined}
                           >
                             <Plus size={13} />
                           </button>

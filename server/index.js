@@ -7,7 +7,27 @@ import cors from 'cors'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import multer from 'multer'
-import { buildVietQr, db, dbPath, getJwtSecret, hydrateOrder, hydrateProduct, normalizeVi, sanitizeUser } from './db.js'
+import {
+  buildVietQr,
+  db,
+  dbPath,
+  getJwtSecret,
+  getQrExpiryMinutes,
+  getVariantStock,
+  hydrateOrder,
+  hydrateProduct,
+  normalizeVi,
+  recalculateUserTotalSpent,
+  replaceProductVariantStocks,
+  sanitizeUser,
+  syncProductTotalStock,
+} from './db.js'
+import {
+  isSmtpConfigured,
+  sendOrderConfirmationEmail,
+  sendOrderStatusEmail,
+  sendPasswordResetEmail,
+} from './mailer.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -294,13 +314,14 @@ app.post('/api/auth/forgot-password', (req, res) => {
     })
   }
 
-  const user = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email)
+  const user = db.prepare('SELECT id, full_name, email FROM users WHERE email = ?').get(email)
   if (user) {
     const token = crypto.randomBytes(3).toString('hex').toUpperCase()
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
     db.prepare('DELETE FROM password_resets WHERE email = ?').run(email)
     db.prepare('INSERT INTO password_resets (token, email, expires_at, attempts) VALUES (?, ?, ?, 0)').run(token, email, expiresAt)
-    if (process.env.NODE_ENV !== 'production') {
+    void sendPasswordResetEmail({ to: user.email, fullName: user.full_name, code: token, expiresAt })
+    if (!isSmtpConfigured() && process.env.NODE_ENV !== 'production' && process.env.NOIRE_SILENT_LOGS !== '1') {
       console.info(`[NOIRÉ Dev Password Reset] email=${email} code=${token} expiresAt=${expiresAt}`)
     }
   }
@@ -379,6 +400,7 @@ app.get('/api/categories', (_req, res) => {
 })
 
 app.get('/api/products', (req, res) => {
+  expireOverdueQrOrders()
   const { category, collection, size, color, colorGroup, minPrice, maxPrice, search, sort } = req.query
   const rows = db.prepare('SELECT * FROM products ORDER BY created_at DESC').all()
   let items = rows.map(hydrateProduct)
@@ -408,6 +430,7 @@ app.get('/api/products', (req, res) => {
 })
 
 app.get('/api/products/:slug', (req, res) => {
+  expireOverdueQrOrders()
   const row = db.prepare('SELECT * FROM products WHERE slug = ? OR id = ?').get(req.params.slug, req.params.slug)
   if (!row) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' })
   res.json(hydrateProduct(row))
@@ -472,6 +495,7 @@ app.post('/api/discounts/validate', (req, res) => {
 // ---------- Orders ----------
 // SECURITY: Only return orders belonging to the authenticated user_id (never leak guest orders by email!)
 app.get('/api/orders/mine', requireAuth, (req, res) => {
+  expireOverdueQrOrders()
   const rows = db
     .prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC')
     .all(req.user.id)
@@ -495,24 +519,80 @@ function generateUniqueOrderCode() {
   return `NR-${year}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
 }
 
-// Atomically cancel an order and roll back stock, sold_count, total_spent, discount used_count & payment_status
+// Atomically cancel an order and restore exact (product, color, size) variant stock, sold_count, discount used_count & user total_spent
 function rollbackOrderToCancelled(existing) {
-  const items = db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(existing.id)
-  const restore = db.prepare('UPDATE products SET stock = stock + ?, sold_count = MAX(0, sold_count - ?) WHERE id = ?')
-  for (const it of items) restore.run(it.quantity, it.quantity, it.product_id)
+  const items = db.prepare('SELECT product_id, color, size, quantity FROM order_items WHERE order_id = ?').all(existing.id)
+  const restoreVariant = db.prepare(`
+    INSERT INTO product_variant_stocks (product_id, color_name, size, stock)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(product_id, color_name, size) DO UPDATE SET stock = stock + excluded.stock
+  `)
+  const decSold = db.prepare('UPDATE products SET sold_count = MAX(0, sold_count - ?) WHERE id = ?')
+  const prodExists = db.prepare('SELECT 1 FROM products WHERE id = ?')
+  const touchedProducts = new Set()
 
-  if (existing.user_id) {
-    db.prepare('UPDATE users SET total_spent = MAX(0, total_spent - ?) WHERE id = ?').run(existing.total, existing.user_id)
+  for (const it of items) {
+    if (prodExists.get(it.product_id)) {
+      restoreVariant.run(it.product_id, it.color, it.size, it.quantity)
+      decSold.run(it.quantity, it.product_id)
+      touchedProducts.add(it.product_id)
+    }
   }
+  for (const pid of touchedProducts) {
+    syncProductTotalStock(pid)
+  }
+
   if (existing.promo_code) {
     db.prepare('UPDATE discounts SET used_count = MAX(0, used_count - 1) WHERE UPPER(code) = UPPER(?)').run(existing.promo_code)
   }
   const nextPayStatus = existing.payment_status === 'Paid' ? 'Refunded' : 'Cancelled'
   db.prepare("UPDATE orders SET status = 'Cancelled', payment_status = ? WHERE id = ?").run(nextPayStatus, existing.id)
+
+  if (existing.user_id) {
+    recalculateUserTotalSpent(existing.user_id)
+  }
+}
+
+// Automatically cancel unpaid QR BankTransfer orders older than QR_EXPIRY_MINUTES (default 15m) & restore variant stock
+export function expireOverdueQrOrders(nowMs = Date.now()) {
+  const ttlMinutes = getQrExpiryMinutes()
+  const ttlMs = ttlMinutes * 60 * 1000
+  const pendingQrRows = db
+    .prepare("SELECT * FROM orders WHERE payment_method = 'BankTransfer' AND payment_status = 'Unpaid' AND status = 'Pending'")
+    .all()
+
+  const cancelledOrders = []
+  for (const row of pendingQrRows) {
+    const createdMs = new Date(row.created_at).getTime()
+    if (!Number.isFinite(createdMs) || createdMs + ttlMs > nowMs) continue
+    try {
+      db.exec('BEGIN')
+      const fresh = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
+      if (!fresh || fresh.status !== 'Pending' || fresh.payment_status !== 'Unpaid') {
+        db.exec('ROLLBACK')
+        continue
+      }
+      rollbackOrderToCancelled(fresh)
+      db.exec('COMMIT')
+      const cancelledRow = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
+      cancelledOrders.push(hydrateOrder(cancelledRow))
+    } catch {
+      try { db.exec('ROLLBACK') } catch { /* ignore */ }
+    }
+  }
+
+  for (const ord of cancelledOrders) {
+    void sendOrderStatusEmail(
+      ord,
+      `Phiên thanh toán QR đã quá thời hạn ${ttlMinutes} phút chưa hoàn tất nên hệ thống tự động huỷ đơn và hoàn lại tồn kho.`,
+    )
+  }
+  return cancelledOrders
 }
 
 // Safe guest order lookup requiring BOTH order code AND matching phone or email (rate-limited)
 app.post('/api/orders/lookup', (req, res) => {
+  expireOverdueQrOrders()
   const ip = getClientIp(req)
   const limit = hitRateLimit('lookup:ip', ip, 15, AUTH_WINDOW_MS)
   if (limit.blocked) {
@@ -537,6 +617,7 @@ app.post('/api/orders/lookup', (req, res) => {
 
 // Retrieve a single pending/paid order securely (prefers X-Payment-Token header, uses timing-safe compare)
 app.get('/api/orders/:id', (req, res) => {
+  expireOverdueQrOrders()
   const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
   if (!row) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
   const user = getAuthUser(req)
@@ -552,6 +633,7 @@ app.get('/api/orders/:id', (req, res) => {
 })
 
 app.post('/api/orders', (req, res) => {
+  expireOverdueQrOrders()
   const user = getAuthUser(req)
   const {
     customerName, customerEmail, customerPhone, address, city,
@@ -580,10 +662,11 @@ app.post('/api/orders', (req, res) => {
   try {
     db.exec('BEGIN')
     const resolvedItems = []
-    const requestedByProduct = new Map()
+    const requestedByVariant = new Map()
+    const touchedProducts = new Set()
     let subtotal = 0
 
-    // Validate every item strictly (integer qty >= 1) and aggregate qty per productId BEFORE deducting stock
+    // Strictly validate product, color, size, integer qty >= 1 and exact (color, size) variant stock BEFORE deducting
     for (const reqItem of items) {
       const pRow = db.prepare('SELECT * FROM products WHERE id = ?').get(reqItem.productId)
       if (!pRow) throw new Error(`Sản phẩm không còn tồn tại trong hệ thống (${reqItem.productId}).`)
@@ -593,26 +676,42 @@ app.post('/api/orders', (req, res) => {
         throw new Error(`Số lượng sản phẩm "${pRow.name}" phải là số nguyên từ 1 đến 50.`)
       }
 
-      const prevTotal = requestedByProduct.get(pRow.id) || 0
-      const nextTotal = prevTotal + rawQty
-      if (nextTotal > pRow.stock) {
-        throw new Error(`"${pRow.name}" chỉ còn ${pRow.stock} sản phẩm trong kho (bạn đang đặt tổng ${nextTotal}).`)
+      let allowedSizes = []
+      try { allowedSizes = JSON.parse(pRow.sizes_json || '[]') } catch { allowedSizes = [] }
+      const reqSize = String(reqItem.size || '').trim()
+      if (!reqSize || !allowedSizes.includes(reqSize)) {
+        throw new Error(`Kích cỡ "${reqSize || '(trống)'}" không hợp lệ cho "${pRow.name}" (chỉ hỗ trợ: ${allowedSizes.join(', ')}).`)
       }
-      requestedByProduct.set(pRow.id, nextTotal)
 
+      const reqColor = String(reqItem.color || '').trim()
       const variant = db
-        .prepare('SELECT image_url FROM product_variants WHERE product_id = ? AND color_name = ?')
-        .get(pRow.id, reqItem.color)
-      const fallbackVar = db.prepare('SELECT image_url FROM product_variants WHERE product_id = ? ORDER BY sort_order ASC LIMIT 1').get(pRow.id)
-      const img = variant?.image_url || fallbackVar?.image_url || ''
+        .prepare('SELECT color_name, image_url FROM product_variants WHERE product_id = ? AND color_name = ?')
+        .get(pRow.id, reqColor)
+      if (!variant) {
+        const validColors = db
+          .prepare('SELECT color_name FROM product_variants WHERE product_id = ? ORDER BY sort_order ASC')
+          .all(pRow.id)
+          .map((v) => v.color_name)
+        throw new Error(`Màu sắc "${reqColor || '(trống)'}" không tồn tại cho "${pRow.name}" (màu hợp lệ: ${validColors.join(', ')}).`)
+      }
+
+      const available = getVariantStock(pRow.id, variant.color_name, reqSize)
+      const variantKey = `${pRow.id}__${variant.color_name}__${reqSize}`
+      const prevTotal = requestedByVariant.get(variantKey) || 0
+      const nextTotal = prevTotal + rawQty
+      if (nextTotal > available) {
+        throw new Error(`"${pRow.name}" (${variant.color_name} · cỡ ${reqSize}) chỉ còn ${available} sản phẩm trong kho (bạn đang đặt ${nextTotal}).`)
+      }
+      requestedByVariant.set(variantKey, nextTotal)
+      touchedProducts.add(pRow.id)
 
       subtotal += pRow.price * rawQty
       resolvedItems.push({
         productId: pRow.id,
         name: pRow.name,
-        image: img,
-        size: String(reqItem.size || 'M').slice(0, 20),
-        color: String(reqItem.color || 'Mặc định').slice(0, 60),
+        image: variant.image_url || '',
+        size: reqSize,
+        color: variant.color_name,
         price: pRow.price,
         quantity: rawQty,
       })
@@ -657,18 +756,29 @@ app.post('/api/orders', (req, res) => {
       INSERT INTO order_items (order_id, product_id, name, image, size, color, price, quantity)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `)
-    const decStock = db.prepare('UPDATE products SET stock = stock - ?, sold_count = sold_count + ? WHERE id = ?')
+    const decVariantStock = db.prepare(`
+      UPDATE product_variant_stocks
+      SET stock = stock - ?
+      WHERE product_id = ? AND color_name = ? AND size = ? AND stock >= ?
+    `)
+    const incSold = db.prepare('UPDATE products SET sold_count = sold_count + ? WHERE id = ?')
+
     for (const it of resolvedItems) {
       insItem.run(orderId, it.productId, it.name, it.image, it.size, it.color, it.price, it.quantity)
-      decStock.run(it.quantity, it.quantity, it.productId)
+      const resUpd = decVariantStock.run(it.quantity, it.productId, it.color, it.size, it.quantity)
+      if (!resUpd.changes) {
+        throw new Error(`Không đủ tồn kho cho "${it.name}" (${it.color} · cỡ ${it.size}).`)
+      }
+      incSold.run(it.quantity, it.productId)
+    }
+    for (const pid of touchedProducts) {
+      syncProductTotalStock(pid)
     }
 
     if (discount) {
       db.prepare('UPDATE discounts SET used_count = used_count + 1 WHERE id = ?').run(discount.id)
     }
-    if (user) {
-      db.prepare('UPDATE users SET total_spent = total_spent + ? WHERE id = ?').run(total, user.id)
-    }
+    // Note (A4): users.total_spent is ONLY accumulated once an order transitions to 'Delivered'
 
     db.exec('COMMIT')
     const saved = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId)
@@ -677,6 +787,7 @@ app.post('/api/orders', (req, res) => {
     if (method === 'BankTransfer') {
       hydrated.vietQr = buildVietQr(orderCode, total, createdAt)
     }
+    void sendOrderConfirmationEmail(hydrated)
     res.status(201).json(hydrated)
   } catch (err) {
     db.exec('ROLLBACK')
@@ -686,8 +797,9 @@ app.post('/api/orders', (req, res) => {
 
 // Protected payment confirmation:
 // - Real VietQR (VIETQR_ACCOUNT_NO configured): ONLY Admin/Staff (or verified bank webhook) can mark Paid
-// - Sandbox/Demo mode: requires timing-safe paymentToken OR Owner/Admin + checks 15-min expiry
+// - Sandbox/Demo mode: requires timing-safe paymentToken OR Owner/Admin + checks QR expiry
 app.post('/api/orders/:id/verify-payment', (req, res) => {
+  expireOverdueQrOrders()
   const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
   if (!row) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
 
@@ -710,16 +822,16 @@ app.post('/api/orders/:id/verify-payment', (req, res) => {
     return res.status(403).json({ error: 'Thiếu mã xác thực phiên thanh toán hợp lệ.' })
   }
   if (row.status === 'Cancelled') {
-    return res.status(400).json({ error: 'Đơn hàng đã bị huỷ, không thể xác nhận thanh toán.' })
+    return res.status(400).json({ error: 'Đơn hàng đã bị huỷ (hoặc quá hạn QR 15 phút), không thể xác nhận thanh toán.' })
   }
   if (row.payment_status === 'Paid') {
     return res.json(hydrateOrder(row))
   }
 
   const createdMs = new Date(row.created_at).getTime()
-  const expired = Date.now() > createdMs + 15 * 60 * 1000
+  const expired = Date.now() > createdMs + getQrExpiryMinutes() * 60 * 1000
   if (expired && !isAdmin) {
-    return res.status(400).json({ error: 'Phiên QR đã hết hạn (quá 15 phút). Vui lòng huỷ phiên này và đặt lại đơn mới.' })
+    return res.status(400).json({ error: `Phiên QR đã hết hạn (quá ${getQrExpiryMinutes()} phút) và đơn đã tự huỷ. Vui lòng đặt lại đơn mới.` })
   }
 
   const txnId = isRealBankMode
@@ -727,11 +839,14 @@ app.post('/api/orders/:id/verify-payment', (req, res) => {
     : `DEMO-QR-${Date.now().toString().slice(-6)}`
   db.prepare("UPDATE orders SET payment_status = 'Paid', status = 'Processing', transaction_id = ? WHERE id = ?").run(txnId, row.id)
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
-  res.json(hydrateOrder(updated))
+  const hydrated = hydrateOrder(updated)
+  void sendOrderStatusEmail(hydrated, 'Thanh toán đã được xác nhận. Atelier đang tiến hành chuẩn bị đơn hàng của bạn.')
+  res.json(hydrated)
 })
 
 // Allow customer (with valid paymentToken or logged-in owner) to cancel a Pending unpaid order and restore stock
 app.post('/api/orders/:id/cancel-pending', (req, res) => {
+  expireOverdueQrOrders()
   const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id)
   if (!row) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' })
 
@@ -756,7 +871,9 @@ app.post('/api/orders/:id/cancel-pending', (req, res) => {
     rollbackOrderToCancelled(row)
     db.exec('COMMIT')
     const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.id)
-    res.json(hydrateOrder(updated))
+    const hydrated = hydrateOrder(updated)
+    void sendOrderStatusEmail(hydrated, 'Đơn hàng đã được huỷ theo yêu cầu của quý khách và hoàn lại tồn kho.')
+    res.json(hydrated)
   } catch (err) {
     db.exec('ROLLBACK')
     res.status(400).json({ error: err.message || 'Không thể huỷ đơn hàng.' })
@@ -810,6 +927,7 @@ app.post('/api/newsletter', (req, res) => {
 
 // ---------- Admin Routes (Role Protected) ----------
 app.get('/api/admin/dashboard', requireAdmin, (_req, res) => {
+  expireOverdueQrOrders()
   const rev = db.prepare("SELECT COALESCE(SUM(total), 0) AS s FROM orders WHERE status != 'Cancelled'").get().s
   const orderCount = db.prepare('SELECT COUNT(*) AS c FROM orders').get().c
   const sold = db
@@ -821,6 +939,7 @@ app.get('/api/admin/dashboard', requireAdmin, (_req, res) => {
     `)
     .get().s
   const lowStock = db.prepare('SELECT COUNT(*) AS c FROM products WHERE stock <= 10').get().c
+  const outOfStockVariants = db.prepare('SELECT COUNT(*) AS c FROM product_variant_stocks WHERE stock = 0').get().c
   const inquiryCount = db.prepare('SELECT COUNT(*) AS c FROM contact_inquiries').get().c
 
   // Compute REAL 6-month revenue series directly from non-cancelled orders in SQLite
@@ -838,7 +957,15 @@ app.get('/api/admin/dashboard', requireAdmin, (_req, res) => {
     monthlySeries.push({ month: `T${m}/${String(y).slice(-2)}`, revenue: sum })
   }
 
-  res.json({ totalRevenue: rev, orderCount, totalUnitsSold: sold, lowStockCount: lowStock, inquiryCount, monthlySeries })
+  res.json({
+    totalRevenue: rev,
+    orderCount,
+    totalUnitsSold: sold,
+    lowStockCount: lowStock,
+    outOfStockVariants,
+    inquiryCount,
+    monthlySeries,
+  })
 })
 
 app.post('/api/admin/upload', requireAdmin, upload.single('image'), (req, res) => {
@@ -864,7 +991,7 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
 
   const id = `p-${Date.now()}`
   const slug = normalizeVi(p.slug || p.name).replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Date.now().toString().slice(-3)
-  const sizes = Array.isArray(p.sizes) && p.sizes.length ? p.sizes : ['S', 'M', 'L', 'XL']
+  const sizes = Array.isArray(p.sizes) && p.sizes.length ? p.sizes.map((s) => String(s).trim()).filter(Boolean) : ['S', 'M', 'L', 'XL']
   const colors = Array.isArray(p.colors) && p.colors.length
     ? p.colors
     : [{ name: 'Đen Obsidian', hex: '#15171E', image: String(p.image || '').trim(), hoverImage: String(p.image || '').trim(), gallery: p.image ? [String(p.image).trim()] : [] }]
@@ -891,6 +1018,7 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
       const gallery = Array.isArray(c.gallery) ? c.gallery.map((g) => String(g || '').trim()).filter(Boolean) : (img ? [img] : [])
       insVar.run(`${id}-v${idx + 1}`, id, String(c.name || 'Mặc định').trim(), c.hex || '#111111', img, hover, JSON.stringify(gallery), idx)
     })
+    replaceProductVariantStocks(id, colors, sizes, stock, true)
     db.exec('COMMIT')
     res.status(201).json(hydrateProduct(db.prepare('SELECT * FROM products WHERE id = ?').get(id)))
   } catch (err) {
@@ -917,7 +1045,9 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
     return res.status(400).json({ error: 'Giá gốc không hợp lệ.' })
   }
 
-  const sizes = Array.isArray(p.sizes) && p.sizes.length ? p.sizes : JSON.parse(existing.sizes_json)
+  const sizes = Array.isArray(p.sizes) && p.sizes.length
+    ? p.sizes.map((s) => String(s).trim()).filter(Boolean)
+    : JSON.parse(existing.sizes_json)
 
   try {
     db.exec('BEGIN')
@@ -944,6 +1074,7 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
       p.bestSeller ? 1 : 0,
       req.params.id,
     )
+    let activeColors = null
     if (Array.isArray(p.colors) && p.colors.length > 0) {
       db.prepare('DELETE FROM product_variants WHERE product_id = ?').run(req.params.id)
       const insVar = db.prepare(`
@@ -956,7 +1087,13 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
         const gallery = Array.isArray(c.gallery) ? c.gallery.map((g) => String(g || '').trim()).filter(Boolean) : (img ? [img] : [])
         insVar.run(`${req.params.id}-v${idx + 1}`, req.params.id, String(c.name || 'Mặc định').trim(), c.hex || '#111111', img, hover, JSON.stringify(gallery), idx)
       })
+      activeColors = p.colors
+    } else {
+      activeColors = db
+        .prepare('SELECT color_name AS name FROM product_variants WHERE product_id = ? ORDER BY sort_order ASC')
+        .all(req.params.id)
     }
+    replaceProductVariantStocks(req.params.id, activeColors, sizes, nextStock, false)
     db.exec('COMMIT')
     res.json(hydrateProduct(db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id)))
   } catch (err) {
@@ -973,21 +1110,89 @@ app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
 })
 
 app.patch('/api/admin/products/:id/stock', requireAdmin, (req, res) => {
-  const existing = db.prepare('SELECT id FROM products WHERE id = ?').get(req.params.id)
+  const existing = db.prepare('SELECT id, sizes_json FROM products WHERE id = ?').get(req.params.id)
   if (!existing) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' })
-  const delta = Math.trunc(Number(req.body?.delta) || 0)
-  db.prepare('UPDATE products SET stock = MAX(0, stock + ?) WHERE id = ?').run(delta, req.params.id)
-  const row = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id)
-  res.json(hydrateProduct(row))
+
+  const color = req.body?.color ? String(req.body.color).trim() : ''
+  const size = req.body?.size ? String(req.body.size).trim() : ''
+
+  try {
+    db.exec('BEGIN')
+    if (color || size) {
+      let allowedSizes = []
+      try { allowedSizes = JSON.parse(existing.sizes_json || '[]') } catch { allowedSizes = [] }
+      const varRow = db.prepare('SELECT color_name FROM product_variants WHERE product_id = ? AND color_name = ?').get(existing.id, color)
+      if (!varRow) throw new Error('Màu sắc không tồn tại trên sản phẩm này.')
+      if (!allowedSizes.includes(size)) throw new Error('Kích cỡ không tồn tại trên sản phẩm này.')
+
+      if (req.body?.stock !== undefined && req.body?.stock !== null) {
+        const exact = Math.max(0, Math.trunc(Number(req.body.stock)))
+        if (!Number.isFinite(exact)) throw new Error('Số lượng tồn kho không hợp lệ.')
+        db.prepare(`
+          INSERT INTO product_variant_stocks (product_id, color_name, size, stock)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(product_id, color_name, size) DO UPDATE SET stock = excluded.stock
+        `).run(existing.id, varRow.color_name, size, exact)
+      } else {
+        const delta = Math.trunc(Number(req.body?.delta) || 0)
+        const current = getVariantStock(existing.id, varRow.color_name, size)
+        const nextVal = Math.max(0, current + delta)
+        db.prepare(`
+          INSERT INTO product_variant_stocks (product_id, color_name, size, stock)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(product_id, color_name, size) DO UPDATE SET stock = excluded.stock
+        `).run(existing.id, varRow.color_name, size, nextVal)
+      }
+      syncProductTotalStock(existing.id)
+    } else {
+      // Quick whole-product adjustment: distribute delta across variants so variant sum stays strictly synced
+      const delta = Math.trunc(Number(req.body?.delta) || 0)
+      const cells = db
+        .prepare('SELECT color_name, size, stock FROM product_variant_stocks WHERE product_id = ? ORDER BY stock DESC, color_name ASC, size ASC')
+        .all(existing.id)
+      if (cells.length === 0) {
+        db.prepare('UPDATE products SET stock = MAX(0, stock + ?) WHERE id = ?').run(delta, existing.id)
+      } else if (delta > 0) {
+        // Add round-robin to lowest-stock variants first so replenishment balances sizes
+        const asc = [...cells].reverse()
+        const upd = db.prepare('UPDATE product_variant_stocks SET stock = stock + 1 WHERE product_id = ? AND color_name = ? AND size = ?')
+        for (let i = 0; i < delta; i++) {
+          const target = asc[i % asc.length]
+          upd.run(existing.id, target.color_name, target.size)
+        }
+        syncProductTotalStock(existing.id)
+      } else if (delta < 0) {
+        let remaining = Math.abs(delta)
+        const upd = db.prepare('UPDATE product_variant_stocks SET stock = ? WHERE product_id = ? AND color_name = ? AND size = ?')
+        for (const c of cells) {
+          if (remaining <= 0) break
+          const take = Math.min(c.stock, remaining)
+          if (take > 0) {
+            upd.run(c.stock - take, existing.id, c.color_name, c.size)
+            remaining -= take
+          }
+        }
+        syncProductTotalStock(existing.id)
+      }
+    }
+    db.exec('COMMIT')
+    const row = db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id)
+    res.json(hydrateProduct(row))
+  } catch (err) {
+    db.exec('ROLLBACK')
+    res.status(400).json({ error: err.message || 'Không thể cập nhật tồn kho.' })
+  }
 })
 
 app.get('/api/admin/orders', requireAdmin, (_req, res) => {
+  expireOverdueQrOrders()
   const rows = db.prepare('SELECT * FROM orders ORDER BY created_at DESC').all()
   res.json(rows.map(hydrateOrder))
 })
 
-// Atomically restore stock, sold_count, total_spent, discount used_count & payment_status on Cancelled
+// Atomically update status, restore/re-deduct exact variant stock, recalculate total_spent on Delivered & email customer
 app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
+  expireOverdueQrOrders()
   const nextStatus = String(req.body?.status || '')
   if (!['Pending', 'Processing', 'Shipping', 'Delivered', 'Cancelled'].includes(nextStatus)) {
     return res.status(400).json({ error: 'Trạng thái không hợp lệ.' })
@@ -1000,12 +1205,33 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
     if (existing.status !== 'Cancelled' && nextStatus === 'Cancelled') {
       rollbackOrderToCancelled(existing)
     } else if (existing.status === 'Cancelled' && nextStatus !== 'Cancelled') {
-      const items = db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(existing.id)
-      const deduct = db.prepare('UPDATE products SET stock = MAX(0, stock - ?), sold_count = sold_count + ? WHERE id = ?')
-      for (const it of items) deduct.run(it.quantity, it.quantity, it.product_id)
-      if (existing.user_id) {
-        db.prepare('UPDATE users SET total_spent = total_spent + ? WHERE id = ?').run(existing.total, existing.user_id)
+      const items = db.prepare('SELECT product_id, name, color, size, quantity FROM order_items WHERE order_id = ?').all(existing.id)
+      const neededByVariant = new Map()
+      for (const it of items) {
+        const k = `${it.product_id}__${it.color}__${it.size}`
+        const cur = neededByVariant.get(k) || { productId: it.product_id, name: it.name, color: it.color, size: it.size, qty: 0 }
+        cur.qty += it.quantity
+        neededByVariant.set(k, cur)
       }
+      for (const reqV of neededByVariant.values()) {
+        const avail = getVariantStock(reqV.productId, reqV.color, reqV.size)
+        if (avail < reqV.qty) {
+          throw new Error(`Không đủ tồn kho để khôi phục đơn: "${reqV.name}" (${reqV.color} · cỡ ${reqV.size}) chỉ còn ${avail}.`)
+        }
+      }
+
+      const decVariant = db.prepare('UPDATE product_variant_stocks SET stock = stock - ? WHERE product_id = ? AND color_name = ? AND size = ?')
+      const incSold = db.prepare('UPDATE products SET sold_count = sold_count + ? WHERE id = ?')
+      const touchedProducts = new Set()
+      for (const it of items) {
+        decVariant.run(it.quantity, it.product_id, it.color, it.size)
+        incSold.run(it.quantity, it.product_id)
+        touchedProducts.add(it.product_id)
+      }
+      for (const pid of touchedProducts) {
+        syncProductTotalStock(pid)
+      }
+
       if (existing.promo_code) {
         db.prepare('UPDATE discounts SET used_count = used_count + 1 WHERE UPPER(code) = UPPER(?)').run(existing.promo_code)
       }
@@ -1015,12 +1241,25 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
           ? 'COD'
           : 'Unpaid'
       db.prepare('UPDATE orders SET status = ?, payment_status = ? WHERE id = ?').run(nextStatus, restoredPayStatus, existing.id)
+      if (existing.user_id) {
+        recalculateUserTotalSpent(existing.user_id)
+      }
     } else {
       db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(nextStatus, existing.id)
+      if (existing.user_id) {
+        recalculateUserTotalSpent(existing.user_id)
+      }
     }
     db.exec('COMMIT')
     const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(existing.id)
-    res.json(hydrateOrder(row))
+    const hydrated = hydrateOrder(row)
+    if (nextStatus !== existing.status) {
+      void sendOrderStatusEmail(
+        hydrated,
+        nextStatus === 'Cancelled' ? 'Đơn hàng đã được huỷ và hoàn lại sản phẩm vào kho.' : '',
+      )
+    }
+    res.json(hydrated)
   } catch (err) {
     db.exec('ROLLBACK')
     res.status(400).json({ error: err.message })
@@ -1029,6 +1268,7 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
 
 // Admin manual payment confirmation (e.g., after verifying real bank transfer or receiving COD cash)
 app.patch('/api/admin/orders/:id/payment-status', requireAdmin, (req, res) => {
+  expireOverdueQrOrders()
   const nextPay = String(req.body?.paymentStatus || '')
   if (!['Paid', 'Unpaid', 'COD', 'Refunded'].includes(nextPay)) {
     return res.status(400).json({ error: 'Trạng thái thanh toán không hợp lệ.' })
@@ -1046,7 +1286,18 @@ app.patch('/api/admin/orders/:id/payment-status', requireAdmin, (req, res) => {
     existing.id,
   )
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(existing.id)
-  res.json(hydrateOrder(updated))
+  const hydrated = hydrateOrder(updated)
+  if (nextPay !== existing.payment_status) {
+    void sendOrderStatusEmail(
+      hydrated,
+      nextPay === 'Paid'
+        ? 'Cửa hàng đã xác nhận thanh toán thành công cho đơn hàng của bạn.'
+        : nextPay === 'Refunded'
+          ? 'Cửa hàng đã cập nhật trạng thái hoàn tiền cho đơn hàng của bạn.'
+          : '',
+    )
+  }
+  res.json(hydrated)
 })
 
 app.get('/api/admin/customers', requireAdmin, (_req, res) => {
@@ -1149,6 +1400,24 @@ app.patch('/api/admin/inquiries/:id', requireAdmin, (req, res) => {
   res.json({ id: r.id, name: r.name, email: r.email, phone: r.phone, topic: r.topic, message: r.message, status: r.status, createdAt: r.created_at })
 })
 
+app.get('/api/admin/emails', requireAdmin, (_req, res) => {
+  const rows = db.prepare('SELECT * FROM email_logs ORDER BY created_at DESC LIMIT 100').all()
+  res.json({
+    smtpConfigured: isSmtpConfigured(),
+    logs: rows.map((r) => ({
+      id: r.id,
+      toEmail: r.to_email,
+      subject: r.subject,
+      kind: r.kind,
+      previewText: r.preview_text,
+      status: r.status,
+      provider: r.provider,
+      errorMessage: r.error_message ?? undefined,
+      createdAt: r.created_at,
+    })),
+  })
+})
+
 // Serve built frontend in production if dist/ exists
 if (IS_PROD && fs.existsSync(path.join(distDir, 'index.html'))) {
   app.use(express.static(distDir))
@@ -1165,6 +1434,30 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Lỗi hệ thống.' })
 })
 
-app.listen(PORT, () => {
-  console.log(`[NOIRÉ API] Express + SQLite running at http://localhost:${PORT} (DB: ${dbPath})`)
-})
+export { app }
+
+export function startServer(port = PORT) {
+  expireOverdueQrOrders()
+  const qrSweepTimer = setInterval(() => {
+    expireOverdueQrOrders()
+  }, 60 * 1000)
+  qrSweepTimer.unref()
+
+  const server = app.listen(port, () => {
+    if (process.env.NOIRE_SILENT_LOGS !== '1') {
+      const addr = server.address()
+      const boundPort = typeof addr === 'object' && addr ? addr.port : port
+      console.log(
+        `[NOIRÉ API] Express + SQLite running at http://localhost:${boundPort} (DB: ${dbPath} · Mail: ${isSmtpConfigured() ? 'SMTP' : 'Sandbox'})`,
+      )
+    }
+  })
+
+  server.on('close', () => clearInterval(qrSweepTimer))
+  return server
+}
+
+const isEntryPoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isEntryPoint && process.env.NOIRE_NO_LISTEN !== '1') {
+  startServer(PORT)
+}

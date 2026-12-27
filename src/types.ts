@@ -7,6 +7,7 @@ export interface ProductColor {
   image: string
   hoverImage?: string
   gallery: string[]
+  sizeStocks?: Record<string, number>
 }
 
 export interface Product {
@@ -136,11 +137,24 @@ export interface ContactInquiry {
   createdAt: string
 }
 
+export interface EmailLogEntry {
+  id: string
+  toEmail: string
+  subject: string
+  kind: 'password_reset' | 'order_confirmation' | 'order_status' | string
+  previewText: string
+  status: 'sent' | 'sandbox' | 'failed' | string
+  provider: 'smtp' | 'sandbox' | string
+  errorMessage?: string
+  createdAt: string
+}
+
 export interface AdminDashboardStats {
   totalRevenue: number
   orderCount: number
   totalUnitsSold: number
   lowStockCount: number
+  outOfStockVariants?: number
   inquiryCount: number
   monthlySeries: { month: string; revenue: number }[]
 }

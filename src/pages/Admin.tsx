@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  ArrowUpRight, Boxes, Check, Eye, FolderTree, LayoutDashboard, LogOut, MessageSquare, Package,
+  ArrowUpRight, Boxes, Check, ChevronDown, Eye, FolderTree, LayoutDashboard, LogOut, Mail, MessageSquare, Package,
   Plus, RefreshCw, Search, ShoppingCart, Tag, Trash2, Upload, UserCog, Users, X,
 } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -11,11 +11,11 @@ import { apiRequest, formatVnd, uploadProductImage } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
 import type {
-  AdminDashboardStats, CategorySlug, ContactInquiry, DiscountCode, Order, OrderStatus, Product, UserProfile, UserRole,
+  AdminDashboardStats, CategorySlug, ContactInquiry, DiscountCode, EmailLogEntry, Order, OrderStatus, Product, UserProfile, UserRole,
 } from '../types'
 import { useFocusTrap } from '../utils/useFocusTrap'
 
-type AdminTab = 'dashboard' | 'products' | 'categories' | 'orders' | 'customers' | 'discounts' | 'inventory' | 'messages' | 'users'
+type AdminTab = 'dashboard' | 'products' | 'categories' | 'orders' | 'customers' | 'discounts' | 'inventory' | 'messages' | 'emails' | 'users'
 
 const PRIMARY_TABS: { id: AdminTab; label: string; subtitle: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Tổng quan', subtitle: 'Doanh thu, đơn hàng và tình hình kho tại chi nhánh Quảng Ngãi', icon: LayoutDashboard },
@@ -26,9 +26,10 @@ const PRIMARY_TABS: { id: AdminTab; label: string; subtitle: string; icon: typeo
 ]
 
 const SYSTEM_TABS: { id: AdminTab; label: string; subtitle: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'customers', label: 'Khách hàng', subtitle: 'Hạng thẻ thành viên và chi tiêu tích luỹ', icon: Users },
+  { id: 'customers', label: 'Khách hàng', subtitle: 'Hạng thẻ thành viên và chi tiêu tích luỹ (tính từ đơn đã giao)', icon: Users },
   { id: 'discounts', label: 'Mã giảm giá', subtitle: 'Quản lý mã ưu đãi phần trăm và giảm trực tiếp', icon: Tag },
   { id: 'messages', label: 'Tin nhắn', subtitle: 'Yêu cầu hỗ trợ và lịch hẹn thử đồ tại cửa hàng', icon: MessageSquare },
+  { id: 'emails', label: 'Nhật ký Email', subtitle: 'Email khôi phục mật khẩu, xác nhận đơn và cập nhật giao hàng', icon: Mail },
   { id: 'users', label: 'Phân quyền', subtitle: 'Quản lý vai trò quản trị viên, nhân viên và khách hàng', icon: UserCog },
 ]
 
@@ -55,6 +56,9 @@ export function Admin() {
   const [discounts, setDiscounts] = useState<DiscountCode[]>([])
   const [users, setUsers] = useState<UserProfile[]>([])
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([])
+  const [emailLogs, setEmailLogs] = useState<EmailLogEntry[]>([])
+  const [smtpConfigured, setSmtpConfigured] = useState(false)
+  const [expandedInvId, setExpandedInvId] = useState<string | null>(null)
 
   const [query, setQuery] = useState('')
   const [prodCatFilter, setProdCatFilter] = useState<string>('all')
@@ -79,13 +83,14 @@ export function Admin() {
     if (!isStaffOrAdmin) return
     setRefreshing(true)
     try {
-      const [s, o, c, d, u, inq] = await Promise.all([
+      const [s, o, c, d, u, inq, eml] = await Promise.all([
         apiRequest<AdminDashboardStats>('/api/admin/dashboard'),
         apiRequest<Order[]>('/api/admin/orders'),
         apiRequest<UserProfile[]>('/api/admin/customers'),
         apiRequest<DiscountCode[]>('/api/admin/discounts'),
         apiRequest<UserProfile[]>('/api/admin/users'),
         apiRequest<ContactInquiry[]>('/api/admin/inquiries'),
+        apiRequest<{ smtpConfigured: boolean; logs: EmailLogEntry[] }>('/api/admin/emails').catch(() => ({ smtpConfigured: false, logs: [] })),
       ])
       setStats(s)
       setOrders(o)
@@ -93,6 +98,8 @@ export function Admin() {
       setDiscounts(d)
       setUsers(u)
       setInquiries(inq)
+      setSmtpConfigured(Boolean(eml.smtpConfigured))
+      setEmailLogs(eml.logs || [])
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Không thể tải dữ liệu quản trị.', 'error')
     } finally {
@@ -197,6 +204,7 @@ export function Admin() {
 
   function openNewProduct() {
     setIsCreatingProd(true)
+    const defaultSizes = ['46', '48', '50', '52']
     const draft: Product = {
       id: '',
       slug: '',
@@ -208,14 +216,21 @@ export function Admin() {
       price: 6500000,
       images: [],
       colors: [
-        { name: 'Đen Obsidian', hex: '#15171E', image: '', hoverImage: '', gallery: [] },
+        {
+          name: 'Đen Obsidian',
+          hex: '#15171E',
+          image: '',
+          hoverImage: '',
+          gallery: [],
+          sizeStocks: Object.fromEntries(defaultSizes.map((sz) => [sz, 4])),
+        },
       ],
-      sizes: ['46', '48', '50', '52'],
+      sizes: defaultSizes,
       material: '100% Virgin Wool Ý',
       origin: 'NOIRÉ Men’s Atelier',
       care: 'Giặt khô chuyên nghiệp.',
       description: 'Thiết kế tinh giản thuộc bộ sưu tập NOIRÉ Men’s Atelier.',
-      stock: 15,
+      stock: 16,
       isNew: true,
       bestSeller: false,
       soldCount: 0,
@@ -227,7 +242,16 @@ export function Admin() {
   function openEditProduct(p: Product) {
     setIsCreatingProd(false)
     setSizesInput(p.sizes.join(', '))
-    setEditingProd({ ...p, colors: p.colors.map((c) => ({ ...c })) })
+    setEditingProd({
+      ...p,
+      colors: p.colors.map((c) => ({
+        ...c,
+        sizeStocks: {
+          ...Object.fromEntries(p.sizes.map((sz) => [sz, 0])),
+          ...(c.sizeStocks || {}),
+        },
+      })),
+    })
   }
 
   async function handleFileUpload(file: File | undefined, colorIdx: number) {
@@ -250,8 +274,20 @@ export function Admin() {
   async function saveProduct(e: FormEvent) {
     e.preventDefault()
     if (!editingProd) return
-    const parsedSizes = sizesInput.split(',').map((s) => s.trim()).filter(Boolean)
-    const payload = { ...editingProd, sizes: parsedSizes.length ? parsedSizes : editingProd.sizes }
+    const parsedSizes = Array.from(new Set(sizesInput.split(',').map((s) => s.trim()).filter(Boolean)))
+    const finalSizes = parsedSizes.length ? parsedSizes : editingProd.sizes
+    const normalizedColors = editingProd.colors.map((c) => {
+      const nextStocks: Record<string, number> = {}
+      for (const sz of finalSizes) {
+        nextStocks[sz] = Math.max(0, Math.trunc(Number(c.sizeStocks?.[sz] ?? 0) || 0))
+      }
+      return { ...c, sizeStocks: nextStocks }
+    })
+    const totalFromVariants = normalizedColors.reduce(
+      (sum, c) => sum + finalSizes.reduce((s, sz) => s + (c.sizeStocks?.[sz] ?? 0), 0),
+      0,
+    )
+    const payload = { ...editingProd, sizes: finalSizes, colors: normalizedColors, stock: totalFromVariants }
     try {
       if (isCreatingProd) {
         await apiRequest('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) })
@@ -259,7 +295,7 @@ export function Admin() {
         await apiRequest(`/api/admin/products/${editingProd.id}`, { method: 'PUT', body: JSON.stringify(payload) })
       }
       setEditingProd(null)
-      notify('Đã lưu thông tin sản phẩm.', 'gold')
+      notify('Đã lưu thông tin sản phẩm & tồn kho theo màu/size.', 'gold')
       await Promise.all([reloadCatalog(), loadAdminData()])
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Lỗi lưu sản phẩm.', 'error')
@@ -277,9 +313,10 @@ export function Admin() {
     }
   }
 
-  async function handleAdjustStock(id: string, delta: number) {
+  async function handleAdjustStock(id: string, delta: number, variant?: { color: string; size: string }) {
     try {
-      await apiRequest(`/api/admin/products/${id}/stock`, { method: 'PATCH', body: JSON.stringify({ delta }) })
+      const body = variant ? { color: variant.color, size: variant.size, delta } : { delta }
+      await apiRequest(`/api/admin/products/${id}/stock`, { method: 'PATCH', body: JSON.stringify(body) })
       await Promise.all([reloadCatalog(), loadAdminData()])
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Không thể cập nhật tồn kho.', 'error')
@@ -939,37 +976,144 @@ export function Admin() {
               {tab === 'inventory' && (
                 <div className="adm-table-wrap">
                   <table className="adm-table">
-                    <thead><tr><th>SKU</th><th>Sản phẩm</th><th>Đã bán</th><th>Mức tồn kho</th><th>Trạng thái</th><th>Điều chỉnh</th></tr></thead>
+                    <thead><tr><th>SKU</th><th>Sản phẩm</th><th>Đã bán</th><th>Tổng tồn kho</th><th>Trạng thái</th><th>Điều chỉnh nhanh</th></tr></thead>
                     <tbody>
                       {filteredProducts.map((p) => {
                         const pct = Math.min(100, Math.round((p.stock / 40) * 100))
                         const barColor = p.stock <= 8 ? '#991b1b' : p.stock <= 16 ? '#8e7246' : '#166534'
+                        const isExpanded = expandedInvId === p.id
+                        const outVariantsCount = p.colors.reduce(
+                          (acc, c) => acc + p.sizes.filter((sz) => (c.sizeStocks?.[sz] ?? 0) === 0).length,
+                          0,
+                        )
                         return (
-                          <tr key={p.id}>
-                            <td className="num adm-muted">{p.sku}</td>
-                            <td><strong style={{ fontWeight: 500 }}>{p.name}</strong></td>
-                            <td className="num">{p.soldCount}</td>
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                <span className="num" style={{ minWidth: 26, fontWeight: 500 }}>{p.stock}</span>
-                                <div className="adm-stock-bar">
-                                  <div className="adm-stock-fill" style={{ width: `${pct}%`, background: barColor }} />
+                          <Fragment key={p.id}>
+                            <tr>
+                              <td className="num adm-muted">{p.sku}</td>
+                              <td>
+                                <strong style={{ fontWeight: 500, display: 'block' }}>{p.name}</strong>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedInvId(isExpanded ? null : p.id)}
+                                  style={{
+                                    border: 0,
+                                    background: 'transparent',
+                                    padding: '4px 0 0',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    fontSize: 12,
+                                    color: '#785f36',
+                                    fontWeight: 500,
+                                  }}
+                                >
+                                  <ChevronDown
+                                    size={13}
+                                    style={{ transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 160ms' }}
+                                  />
+                                  {isExpanded ? 'Ẩn chi tiết màu & size' : `Chi tiết ${p.colors.length} màu × ${p.sizes.length} size`}
+                                  {outVariantsCount > 0 && (
+                                    <span style={{ color: '#991b1b', marginLeft: 4 }}>({outVariantsCount} hết hàng)</span>
+                                  )}
+                                </button>
+                              </td>
+                              <td className="num">{p.soldCount}</td>
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                  <span className="num" style={{ minWidth: 26, fontWeight: 500 }}>{p.stock}</span>
+                                  <div className="adm-stock-bar">
+                                    <div className="adm-stock-fill" style={{ width: `${pct}%`, background: barColor }} />
+                                  </div>
                                 </div>
-                              </div>
-                            </td>
-                            <td>
-                              <span className={`adm-badge${p.stock <= 8 ? ' red' : p.stock <= 16 ? ' gold' : ' green'}`}>
-                                {p.stock <= 8 ? 'Sắp hết hàng' : p.stock <= 16 ? 'Trung bình' : 'Ổn định'}
-                              </span>
-                            </td>
-                            <td>
-                              <div style={{ display: 'flex', gap: 6 }}>
-                                <button type="button" className="adm-btn sm" onClick={() => void handleAdjustStock(p.id, -1)}>-1</button>
-                                <button type="button" className="adm-btn sm" onClick={() => void handleAdjustStock(p.id, 5)}>+5</button>
-                                <button type="button" className="adm-btn sm" onClick={() => void handleAdjustStock(p.id, 10)}>+10</button>
-                              </div>
-                            </td>
-                          </tr>
+                              </td>
+                              <td>
+                                <span className={`adm-badge${p.stock <= 8 ? ' red' : p.stock <= 16 ? ' gold' : ' green'}`}>
+                                  {p.stock <= 8 ? 'Sắp hết hàng' : p.stock <= 16 ? 'Trung bình' : 'Ổn định'}
+                                </span>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', gap: 6 }}>
+                                  <button type="button" className="adm-btn sm" onClick={() => void handleAdjustStock(p.id, -1)}>-1</button>
+                                  <button type="button" className="adm-btn sm" onClick={() => void handleAdjustStock(p.id, 5)}>+5</button>
+                                  <button type="button" className="adm-btn sm" onClick={() => void handleAdjustStock(p.id, 10)}>+10</button>
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr>
+                                <td colSpan={6} style={{ background: 'rgba(17,17,17,0.025)', padding: '14px 18px' }}>
+                                  <div style={{ display: 'grid', gap: 10 }}>
+                                    {p.colors.map((c) => (
+                                      <div
+                                        key={c.name}
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'space-between',
+                                          flexWrap: 'wrap',
+                                          gap: 10,
+                                          padding: '10px 12px',
+                                          borderRadius: 10,
+                                          background: '#ffffff',
+                                          border: '1px solid rgba(17,17,17,0.08)',
+                                        }}
+                                      >
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 160 }}>
+                                          <span style={{ width: 14, height: 14, borderRadius: '50%', background: c.hex, border: '1px solid rgba(17,17,17,0.2)', flexShrink: 0 }} />
+                                          <strong style={{ fontSize: 13, fontWeight: 500 }}>{c.name}</strong>
+                                        </div>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                                          {p.sizes.map((sz) => {
+                                            const qty = c.sizeStocks?.[sz] ?? 0
+                                            return (
+                                              <div
+                                                key={sz}
+                                                style={{
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  gap: 6,
+                                                  padding: '4px 8px',
+                                                  borderRadius: 8,
+                                                  background: qty === 0 ? 'rgba(185,28,28,0.08)' : 'rgba(17,17,17,0.04)',
+                                                  border: `1px solid ${qty === 0 ? 'rgba(185,28,28,0.24)' : 'rgba(17,17,17,0.08)'}`,
+                                                  fontSize: 12.5,
+                                                }}
+                                              >
+                                                <span style={{ fontWeight: 600 }}>{sz}:</span>
+                                                <span className="num" style={{ minWidth: 18, textAlign: 'center', color: qty === 0 ? '#991b1b' : '#161513', fontWeight: 600 }}>
+                                                  {qty}
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  className="adm-btn sm"
+                                                  style={{ padding: '1px 6px', minHeight: 22 }}
+                                                  disabled={qty <= 0}
+                                                  aria-label={`Giảm tồn ${c.name} cỡ ${sz}`}
+                                                  onClick={() => void handleAdjustStock(p.id, -1, { color: c.name, size: sz })}
+                                                >
+                                                  -
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className="adm-btn sm"
+                                                  style={{ padding: '1px 6px', minHeight: 22 }}
+                                                  aria-label={`Tăng tồn ${c.name} cỡ ${sz}`}
+                                                  onClick={() => void handleAdjustStock(p.id, 1, { color: c.name, size: sz })}
+                                                >
+                                                  +
+                                                </button>
+                                              </div>
+                                            )
+                                          })}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         )
                       })}
                     </tbody>
@@ -1022,6 +1166,68 @@ export function Admin() {
                     ))}
                   </div>
                 )
+              )}
+
+              {/* ==================== EMAIL LOGS ==================== */}
+              {tab === 'emails' && (
+                <>
+                  <div className="adm-glass" style={{ padding: '14px 18px', fontSize: 13.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <strong>Trạng thái gửi Email: </strong>
+                      {smtpConfigured ? (
+                        <span style={{ color: '#166534' }}>Đã kết nối SMTP thực tế</span>
+                      ) : (
+                        <span style={{ color: '#8e7246' }}>Chế độ Sandbox (ghi nhật ký an toàn — điền <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code> trong <code>.env</code> để gửi thật)</span>
+                      )}
+                    </div>
+                    <span className="adm-badge gold">{emailLogs.length} email gần nhất</span>
+                  </div>
+
+                  {emailLogs.length === 0 ? (
+                    <div className="adm-glass" style={{ textAlign: 'center', padding: 48 }}>
+                      <p className="adm-muted" style={{ margin: 0 }}>Chưa có email tự động nào được ghi nhận.</p>
+                    </div>
+                  ) : (
+                    <div className="adm-table-wrap">
+                      <table className="adm-table">
+                        <thead><tr><th>Thời gian</th><th>Loại</th><th>Người nhận</th><th>Tiêu đề &amp; Tóm tắt</th><th>Trạng thái</th></tr></thead>
+                        <tbody>
+                          {emailLogs.map((log) => (
+                            <tr key={log.id}>
+                              <td className="num adm-muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                                {new Date(log.createdAt).toLocaleString('vi-VN')}
+                              </td>
+                              <td>
+                                <span className="adm-badge gold">
+                                  {log.kind === 'password_reset'
+                                    ? 'Đặt lại MK'
+                                    : log.kind === 'order_confirmation'
+                                      ? 'Xác nhận đơn'
+                                      : log.kind === 'order_status'
+                                        ? 'Cập nhật đơn'
+                                        : log.kind}
+                                </span>
+                              </td>
+                              <td style={{ fontSize: 13 }}>{log.toEmail}</td>
+                              <td>
+                                <strong style={{ fontWeight: 500, fontSize: 13, display: 'block' }}>{log.subject}</strong>
+                                <span className="adm-muted" style={{ fontSize: 12 }}>{log.previewText}</span>
+                                {log.errorMessage && (
+                                  <div style={{ color: '#991b1b', fontSize: 12, marginTop: 2 }}>Lỗi: {log.errorMessage}</div>
+                                )}
+                              </td>
+                              <td>
+                                <span className={`adm-badge${log.status === 'sent' ? ' green' : log.status === 'failed' ? ' red' : ' gold'}`}>
+                                  {log.status === 'sent' ? 'Đã gửi SMTP' : log.status === 'failed' ? 'Thất bại' : 'Sandbox'}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
               )}
 
               {/* ==================== USERS & ROLES ==================== */}
@@ -1189,8 +1395,21 @@ export function Admin() {
             </div>
             <div className="form-2">
               <div className="adm-field">
-                <label htmlFor="ed-stock">Tồn kho</label>
-                <input id="ed-stock" type="number" min={0} required value={editingProd.stock} onChange={(e) => setEditingProd({ ...editingProd, stock: Number(e.target.value) })} />
+                <label htmlFor="ed-stock">Tổng tồn kho (tự cộng theo màu × size)</label>
+                <input
+                  id="ed-stock"
+                  type="number"
+                  readOnly
+                  value={(() => {
+                    const liveSizes = Array.from(new Set(sizesInput.split(',').map((s) => s.trim()).filter(Boolean)))
+                    const activeSizes = liveSizes.length ? liveSizes : editingProd.sizes
+                    return editingProd.colors.reduce(
+                      (sum, c) => sum + activeSizes.reduce((s, sz) => s + Math.max(0, Math.trunc(Number(c.sizeStocks?.[sz] ?? 0) || 0)), 0),
+                      0,
+                    )
+                  })()}
+                  style={{ opacity: 0.78 }}
+                />
               </div>
               <div className="adm-field">
                 <label htmlFor="ed-sizes">Kích cỡ (cách nhau dấu phẩy)</label>
@@ -1220,79 +1439,117 @@ export function Admin() {
 
             <div className="adm-field">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                <label>Phiên bản màu sắc và hình ảnh</label>
+                <label>Phiên bản màu sắc, hình ảnh &amp; tồn kho từng cỡ</label>
                 <button
                   type="button"
                   className="adm-btn sm"
-                  onClick={() =>
+                  onClick={() => {
+                    const liveSizes = Array.from(new Set(sizesInput.split(',').map((s) => s.trim()).filter(Boolean)))
+                    const activeSizes = liveSizes.length ? liveSizes : editingProd.sizes
                     setEditingProd({
                       ...editingProd,
                       colors: [
                         ...editingProd.colors,
-                        { name: 'Màu mới', hex: '#1c1c1c', image: '', hoverImage: '', gallery: [] },
+                        {
+                          name: 'Màu mới',
+                          hex: '#1c1c1c',
+                          image: '',
+                          hoverImage: '',
+                          gallery: [],
+                          sizeStocks: Object.fromEntries(activeSizes.map((sz) => [sz, 3])),
+                        },
                       ],
                     })
-                  }
+                  }}
                 >
                   <Plus size={13} /> Thêm màu
                 </button>
               </div>
-              <div style={{ display: 'grid', gap: 8 }}>
-                {editingProd.colors.map((c, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '42px 1fr auto auto',
-                      gap: 8,
-                      alignItems: 'center',
-                      padding: 10,
-                      borderRadius: 10,
-                      background: 'rgba(17,17,17,0.03)',
-                      border: '1px solid rgba(17,17,17,0.08)',
-                    }}
-                  >
-                    {c.image ? (
-                      <img src={c.image} alt={c.name} style={{ width: 42, height: 52, objectFit: 'cover', borderRadius: 6 }} />
-                    ) : (
-                      <MediaPlaceholder compact style={{ width: 42, height: 52 }} />
-                    )}
-                    <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <input value={c.name} onChange={(e) => setEditingProd({ ...editingProd, colors: editingProd.colors.map((x, i) => i === idx ? { ...x, name: e.target.value } : x) })} placeholder="Tên màu" style={{ flex: 1, height: 34 }} />
-                        <input type="color" value={c.hex} onChange={(e) => setEditingProd({ ...editingProd, colors: editingProd.colors.map((x, i) => i === idx ? { ...x, hex: e.target.value } : x) })} style={{ width: 40, height: 34, padding: 2 }} aria-label="Mã màu" />
+              <div style={{ display: 'grid', gap: 10 }}>
+                {editingProd.colors.map((c, idx) => {
+                  const liveSizes = Array.from(new Set(sizesInput.split(',').map((s) => s.trim()).filter(Boolean)))
+                  const activeSizes = liveSizes.length ? liveSizes : editingProd.sizes
+                  return (
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'grid',
+                        gap: 8,
+                        padding: 10,
+                        borderRadius: 10,
+                        background: 'rgba(17,17,17,0.03)',
+                        border: '1px solid rgba(17,17,17,0.08)',
+                      }}
+                    >
+                      <div style={{ display: 'grid', gridTemplateColumns: '42px 1fr auto auto', gap: 8, alignItems: 'center' }}>
+                        {c.image ? (
+                          <img src={c.image} alt={c.name} style={{ width: 42, height: 52, objectFit: 'cover', borderRadius: 6 }} />
+                        ) : (
+                          <MediaPlaceholder compact style={{ width: 42, height: 52 }} />
+                        )}
+                        <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <input value={c.name} onChange={(e) => setEditingProd({ ...editingProd, colors: editingProd.colors.map((x, i) => i === idx ? { ...x, name: e.target.value } : x) })} placeholder="Tên màu" style={{ flex: 1, height: 34 }} />
+                            <input type="color" value={c.hex} onChange={(e) => setEditingProd({ ...editingProd, colors: editingProd.colors.map((x, i) => i === idx ? { ...x, hex: e.target.value } : x) })} style={{ width: 40, height: 34, padding: 2 }} aria-label="Mã màu" />
+                          </div>
+                          <input
+                            value={c.image}
+                            onChange={(e) => {
+                              const val = e.target.value
+                              setEditingProd({
+                                ...editingProd,
+                                colors: editingProd.colors.map((x, i) =>
+                                  i === idx ? { ...x, image: val, hoverImage: val, gallery: val.trim() ? [val.trim()] : [] } : x,
+                                ),
+                              })
+                            }}
+                            placeholder="Đường dẫn ảnh (/images/... hoặc để trống)"
+                            style={{ height: 34 }}
+                          />
+                        </div>
+                        <label className="adm-btn sm" style={{ cursor: 'pointer' }}>
+                          <Upload size={13} strokeWidth={1.6} /> {uploading ? '…' : 'Ảnh'}
+                          <input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => void handleFileUpload(e.target.files?.[0], idx)} />
+                        </label>
+                        {editingProd.colors.length > 1 && (
+                          <button
+                            type="button"
+                            className="adm-btn sm danger"
+                            onClick={() => setEditingProd({ ...editingProd, colors: editingProd.colors.filter((_, i) => i !== idx) })}
+                            aria-label="Xoá màu"
+                          >
+                            <Trash2 size={13} strokeWidth={1.6} />
+                          </button>
+                        )}
                       </div>
-                      <input
-                        value={c.image}
-                        onChange={(e) => {
-                          const val = e.target.value
-                          setEditingProd({
-                            ...editingProd,
-                            colors: editingProd.colors.map((x, i) =>
-                              i === idx ? { ...x, image: val, hoverImage: val, gallery: val.trim() ? [val.trim()] : [] } : x,
-                            ),
-                          })
-                        }}
-                        placeholder="Đường dẫn ảnh (/images/... hoặc để trống)"
-                        style={{ height: 34 }}
-                      />
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 6, borderTop: '1px dashed rgba(17,17,17,0.1)' }}>
+                        {activeSizes.map((sz) => (
+                          <label
+                            key={sz}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#444' }}
+                          >
+                            <span style={{ fontWeight: 600 }}>Cỡ {sz}</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={c.sizeStocks?.[sz] ?? 0}
+                              onChange={(e) => {
+                                const val = Math.max(0, Math.trunc(Number(e.target.value) || 0))
+                                setEditingProd({
+                                  ...editingProd,
+                                  colors: editingProd.colors.map((x, i) =>
+                                    i === idx ? { ...x, sizeStocks: { ...(x.sizeStocks || {}), [sz]: val } } : x,
+                                  ),
+                                })
+                              }}
+                              style={{ width: 60, height: 30, padding: '0 8px' }}
+                            />
+                          </label>
+                        ))}
+                      </div>
                     </div>
-                    <label className="adm-btn sm" style={{ cursor: 'pointer' }}>
-                      <Upload size={13} strokeWidth={1.6} /> {uploading ? '…' : 'Ảnh'}
-                      <input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => void handleFileUpload(e.target.files?.[0], idx)} />
-                    </label>
-                    {editingProd.colors.length > 1 && (
-                      <button
-                        type="button"
-                        className="adm-btn sm danger"
-                        onClick={() => setEditingProd({ ...editingProd, colors: editingProd.colors.filter((_, i) => i !== idx) })}
-                        aria-label="Xoá màu"
-                      >
-                        <Trash2 size={13} strokeWidth={1.6} />
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
 

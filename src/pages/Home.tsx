@@ -21,6 +21,7 @@ import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 import type { CategorySlug, Product } from '../types'
+import { getProductVariantStock, pickFirstInStockSize } from '../utils/inventory'
 
 const HERO_EDITORIAL_IMG =
   'https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/7dc8b8f3-4ccb-4599-8ce4-7f7c7881bad9.webp'
@@ -473,7 +474,12 @@ export function Home() {
   }, [reduceMotion, spotlightList.length])
 
   function getSelectedLookSize(prod: Product): string {
-    return lookSizes[prod.id] ?? prod.sizes[Math.min(1, prod.sizes.length - 1)] ?? prod.sizes[0] ?? 'M'
+    const colorName = prod.colors[0]?.name ?? 'Mặc định'
+    return pickFirstInStockSize(
+      prod,
+      colorName,
+      lookSizes[prod.id] ?? prod.sizes[Math.min(1, prod.sizes.length - 1)] ?? prod.sizes[0] ?? 'M',
+    )
   }
 
   function handleAddSingleLookItem(prod: Product) {
@@ -1022,27 +1028,35 @@ export function Home() {
                           <div className="ed-stl-price num">{formatVnd(product.price)}</div>
 
                           <div className="ed-stl-size-row" aria-label={`Chọn kích cỡ cho ${product.name}`}>
-                            {product.sizes.slice(0, 5).map((s) => (
-                              <button
-                                key={s}
-                                type="button"
-                                className={`ed-stl-size-chip${selectedSize === s ? ' is-active' : ''}`}
-                                onClick={() => setLookSizes((prev) => ({ ...prev, [product.id]: s }))}
-                              >
-                                {s}
-                              </button>
-                            ))}
+                            {product.sizes.slice(0, 5).map((s) => {
+                              const szStock = getProductVariantStock(product, v?.name ?? 'Mặc định', s)
+                              const soldOut = szStock <= 0
+                              return (
+                                <button
+                                  key={s}
+                                  type="button"
+                                  disabled={soldOut}
+                                  title={soldOut ? `Tạm hết cỡ ${s}` : `Còn ${szStock} sản phẩm`}
+                                  className={`ed-stl-size-chip${selectedSize === s ? ' is-active' : ''}`}
+                                  style={soldOut ? { opacity: 0.38, textDecoration: 'line-through', cursor: 'not-allowed' } : undefined}
+                                  onClick={() => setLookSizes((prev) => ({ ...prev, [product.id]: s }))}
+                                >
+                                  {s}
+                                </button>
+                              )
+                            })}
                           </div>
                         </div>
 
                         <button
                           type="button"
                           className="ed-stl-add-one"
+                          disabled={getProductVariantStock(product, v?.name ?? 'Mặc định', selectedSize) <= 0}
                           onClick={() => handleAddSingleLookItem(product)}
                           aria-label={`Thêm ${product.name} cỡ ${selectedSize} vào giỏ`}
                         >
                           <Plus size={14} />
-                          <span>Thêm</span>
+                          <span>{getProductVariantStock(product, v?.name ?? 'Mặc định', selectedSize) <= 0 ? 'Hết' : 'Thêm'}</span>
                         </button>
                       </div>
                     )

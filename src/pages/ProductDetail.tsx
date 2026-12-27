@@ -6,6 +6,7 @@ import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
+import { getColorTotalStock, getProductVariantStock, pickFirstInStockSize } from '../utils/inventory'
 import { useFocusTrap } from '../utils/useFocusTrap'
 
 export function ProductDetail() {
@@ -42,7 +43,7 @@ export function ProductDetail() {
     const hit = products.find((p) => p.slug === slug) ?? null
     if (hit) {
       setProduct(hit)
-      setSelectedSize(hit.sizes[0] ?? 'M')
+      setSelectedSize(pickFirstInStockSize(hit, hit.colors[0]?.name ?? '', hit.sizes[0]))
       setLoading(false)
       document.title = `${hit.name} | NOIRÉ Men's Atelier`
     } else {
@@ -53,7 +54,7 @@ export function ProductDetail() {
       .then((data) => {
         if (!active) return
         setProduct(data)
-        setSelectedSize((prev) => (data.sizes.includes(prev) ? prev : data.sizes[0] ?? 'M'))
+        setSelectedSize((prev) => pickFirstInStockSize(data, data.colors[0]?.name ?? '', prev))
         document.title = `${data.name} | NOIRÉ Men's Atelier`
       })
       .catch(() => {
@@ -120,16 +121,31 @@ export function ProductDetail() {
   const isWished = wishlist.includes(product.id)
   const isPants = product.category === 'shorts' || product.category === 'trousers'
   const isSuit = product.category === 'suits'
-  const maxQty = Math.max(1, product.stock)
+  const activeColorName = activeVariant?.name ?? 'Mặc định'
+  const variantStock = getProductVariantStock(product, activeColorName, selectedSize)
+  const maxQty = Math.max(1, variantStock)
 
   function handleSelectColor(idx: number) {
     setSelectedColorIdx(idx)
     setActiveThumbIdx(0)
+    if (!product) return
+    const nextColor = product.colors[idx]?.name ?? ''
+    const nextSize = pickFirstInStockSize(product, nextColor, selectedSize)
+    setSelectedSize(nextSize)
+    const nextStock = getProductVariantStock(product, nextColor, nextSize)
+    setQty((q) => Math.min(q, Math.max(1, nextStock)))
+  }
+
+  function handleSelectSize(sz: string) {
+    setSelectedSize(sz)
+    if (!product) return
+    const nextStock = getProductVariantStock(product, activeColorName, sz)
+    setQty((q) => Math.min(q, Math.max(1, nextStock)))
   }
 
   function handleAddCurrent() {
-    if (!product) return
-    addToCart(product.id, selectedSize, activeVariant?.name ?? 'Mặc định', activeVariant?.image || '', qty)
+    if (!product || variantStock <= 0) return
+    addToCart(product.id, selectedSize, activeColorName, activeVariant?.image || '', Math.min(qty, variantStock))
   }
 
   const related = products.filter((p) => p.id !== product.id && p.category === product.category).slice(0, 4)
@@ -220,17 +236,21 @@ export function ProductDetail() {
                 Màu sắc: <span style={{ color: 'var(--champagne-dark)' }}>{activeVariant?.name}</span>
               </div>
               <div className="color-ring-list">
-                {product.colors.map((c, idx) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    className={`color-ring-item${selectedColorIdx === idx ? ' active' : ''}`}
-                    onClick={() => handleSelectColor(idx)}
-                  >
-                    <span className="color-ring-swatch" style={{ background: c.hex }} />
-                    <span>{c.name}</span>
-                  </button>
-                ))}
+                {product.colors.map((c, idx) => {
+                  const colorTotal = getColorTotalStock(product, c.name)
+                  return (
+                    <button
+                      key={c.name}
+                      type="button"
+                      className={`color-ring-item${selectedColorIdx === idx ? ' active' : ''}`}
+                      style={colorTotal === 0 ? { opacity: 0.55 } : undefined}
+                      onClick={() => handleSelectColor(idx)}
+                    >
+                      <span className="color-ring-swatch" style={{ background: c.hex }} />
+                      <span>{c.name}{colorTotal === 0 ? ' (Hết)' : ''}</span>
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
@@ -258,24 +278,33 @@ export function ProductDetail() {
                 </button>
               </div>
               <div className="chip-row">
-                {product.sizes.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`size-chip${selectedSize === s ? ' active' : ''}`}
-                    onClick={() => setSelectedSize(s)}
-                  >
-                    {s}
-                  </button>
-                ))}
+                {product.sizes.map((s) => {
+                  const szStock = getProductVariantStock(product, activeColorName, s)
+                  const soldOut = szStock <= 0
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      disabled={soldOut}
+                      className={`size-chip${selectedSize === s ? ' active' : ''}`}
+                      title={soldOut ? `Tạm hết hàng cỡ ${s} (${activeColorName})` : `Còn ${szStock} sản phẩm`}
+                      style={soldOut ? { opacity: 0.38, textDecoration: 'line-through', cursor: 'not-allowed' } : undefined}
+                      onClick={() => handleSelectSize(s)}
+                    >
+                      {s}
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-              <div style={{ fontSize: 13, color: product.stock > 5 ? '#166534' : '#991b1b', fontWeight: 500 }}>
-                {product.stock > 0 ? `Còn ${product.stock} sản phẩm sẵn sàng giao hàng` : 'Tạm hết hàng'}
+              <div style={{ fontSize: 13, color: variantStock > 2 ? '#166534' : variantStock > 0 ? '#92400e' : '#991b1b', fontWeight: 500 }}>
+                {variantStock > 0
+                  ? `Còn ${variantStock} sản phẩm (${activeColorName} · cỡ ${selectedSize})`
+                  : `Tạm hết hàng cho màu ${activeColorName} · cỡ ${selectedSize}`}
               </div>
-              {product.stock > 0 && (
+              {variantStock > 0 && (
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                   <span className="muted" style={{ fontSize: 12.5 }}>Số lượng</span>
                   <div className="qty-box">
@@ -287,7 +316,7 @@ export function ProductDetail() {
                     >
                       <Minus size={13} />
                     </button>
-                    <span className="num">{qty}</span>
+                    <span className="num">{Math.min(qty, maxQty)}</span>
                     <button
                       type="button"
                       disabled={qty >= maxQty}
@@ -302,8 +331,8 @@ export function ProductDetail() {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 12 }}>
-              <button type="button" className="btn-lux full" disabled={product.stock === 0} onClick={handleAddCurrent}>
-                <ShoppingBag size={16} /> Thêm vào giỏ hàng
+              <button type="button" className="btn-lux full" disabled={variantStock <= 0} onClick={handleAddCurrent}>
+                <ShoppingBag size={16} /> {variantStock <= 0 ? 'Tạm hết cỡ này' : 'Thêm vào giỏ hàng'}
               </button>
               <button
                 type="button"
@@ -394,8 +423,8 @@ export function ProductDetail() {
           <div style={{ fontSize: 12, color: 'var(--stone)' }}>Cỡ {selectedSize} · {activeVariant?.name}</div>
           <strong className="num" style={{ fontSize: 16 }}>{formatVnd(product.price)}</strong>
         </div>
-        <button type="button" className="btn-lux sm" disabled={product.stock === 0} onClick={handleAddCurrent}>
-          <ShoppingBag size={14} /> Thêm vào giỏ
+        <button type="button" className="btn-lux sm" disabled={variantStock <= 0} onClick={handleAddCurrent}>
+          <ShoppingBag size={14} /> {variantStock <= 0 ? 'Hết cỡ này' : 'Thêm vào giỏ'}
         </button>
       </div>
 

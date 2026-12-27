@@ -4,6 +4,7 @@ import { Heart, ShoppingBag, Trash2 } from 'lucide-react'
 import { formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { useStore } from '../context/StoreContext'
+import { getProductVariantStock, pickFirstInStockSize } from '../utils/inventory'
 
 export function Wishlist() {
   const { wishlist, products, currentUser, toggleWishlist, addToCart } = useStore()
@@ -16,8 +17,9 @@ export function Wishlist() {
     if (!p) return
     const cIdx = chosenColors[p.id] ?? 0
     const v = p.colors[cIdx] ?? p.colors[0]
-    const sz = chosenSizes[p.id] ?? p.sizes[Math.min(1, p.sizes.length - 1)] ?? p.sizes[0] ?? 'M'
-    const added = addToCart(p.id, sz, v?.name ?? 'Mặc định', v?.image || '', 1)
+    const colorName = v?.name ?? 'Mặc định'
+    const sz = pickFirstInStockSize(p, colorName, chosenSizes[p.id] ?? p.sizes[Math.min(1, p.sizes.length - 1)])
+    const added = addToCart(p.id, sz, colorName, v?.image || '', 1)
     if (added) {
       await toggleWishlist(p.id)
     }
@@ -48,7 +50,9 @@ export function Wishlist() {
             {items.map((p) => {
               const colorIdx = chosenColors[p.id] ?? 0
               const v = p.colors[colorIdx] ?? p.colors[0]
-              const selectedSize = chosenSizes[p.id] ?? p.sizes[Math.min(1, p.sizes.length - 1)] ?? p.sizes[0] ?? 'M'
+              const colorName = v?.name ?? 'Mặc định'
+              const selectedSize = pickFirstInStockSize(p, colorName, chosenSizes[p.id] ?? p.sizes[Math.min(1, p.sizes.length - 1)])
+              const variantStock = getProductVariantStock(p, colorName, selectedSize)
               return (
                 <article key={p.id} className="prod-card">
                   <Link to={`/product/${p.slug}`} className="prod-media">
@@ -84,27 +88,39 @@ export function Wishlist() {
                     )}
 
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                      {p.sizes.map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          className={`size-chip${selectedSize === s ? ' active' : ''}`}
-                          style={{ height: 30, minWidth: 34, padding: '0 8px', fontSize: 12 }}
-                          onClick={() => setChosenSizes((prev) => ({ ...prev, [p.id]: s }))}
-                        >
-                          {s}
-                        </button>
-                      ))}
+                      {p.sizes.map((s) => {
+                        const szStock = getProductVariantStock(p, colorName, s)
+                        const soldOut = szStock <= 0
+                        return (
+                          <button
+                            key={s}
+                            type="button"
+                            disabled={soldOut}
+                            className={`size-chip${selectedSize === s ? ' active' : ''}`}
+                            title={soldOut ? `Tạm hết cỡ ${s}` : `Còn ${szStock}`}
+                            style={{
+                              height: 30,
+                              minWidth: 34,
+                              padding: '0 8px',
+                              fontSize: 12,
+                              ...(soldOut ? { opacity: 0.38, textDecoration: 'line-through', cursor: 'not-allowed' } : {}),
+                            }}
+                            onClick={() => setChosenSizes((prev) => ({ ...prev, [p.id]: s }))}
+                          >
+                            {s}
+                          </button>
+                        )
+                      })}
                     </div>
 
                     <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                       <button
                         type="button"
                         className="btn-lux sm full"
-                        disabled={p.stock <= 0}
+                        disabled={variantStock <= 0}
                         onClick={() => void handleMoveToCart(p.id)}
                       >
-                        <ShoppingBag size={13} /> {p.stock <= 0 ? 'Tạm hết hàng' : 'Chuyển vào giỏ'}
+                        <ShoppingBag size={13} /> {variantStock <= 0 ? 'Tạm hết cỡ này' : 'Chuyển vào giỏ'}
                       </button>
                       <button
                         type="button"

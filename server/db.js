@@ -56,7 +56,10 @@ export function normalizeVi(text) {
     .trim()
 }
 
-export const dbPath = path.join(dataDir, 'noire.db')
+export const dbPath = process.env.NOIRE_DB_PATH?.trim()
+  ? path.resolve(process.env.NOIRE_DB_PATH.trim())
+  : path.join(dataDir, 'noire.db')
+fs.mkdirSync(path.dirname(dbPath), { recursive: true })
 export const db = new DatabaseSync(dbPath)
 
 db.exec('PRAGMA foreign_keys = ON;')
@@ -116,6 +119,26 @@ db.exec(`
     hover_image_url TEXT NOT NULL,
     gallery_json TEXT NOT NULL,
     sort_order INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS product_variant_stocks (
+    product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    color_name TEXT NOT NULL,
+    size TEXT NOT NULL,
+    stock INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (product_id, color_name, size)
+  );
+
+  CREATE TABLE IF NOT EXISTS email_logs (
+    id TEXT PRIMARY KEY,
+    to_email TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    preview_text TEXT NOT NULL,
+    status TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'sandbox',
+    error_message TEXT,
+    created_at TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS discounts (
@@ -436,7 +459,9 @@ function syncV3Catalog() {
         if (!rawPass) {
           if (isProd) continue
           rawPass = crypto.randomBytes(9).toString('base64url')
-          console.info(`[NOIRÉ Seed] Tạo mật khẩu dev cho ${acc.email} (${acc.role}): ${rawPass}`)
+          if (process.env.NOIRE_SILENT_LOGS !== '1') {
+            console.info(`[NOIRÉ Seed] Tạo mật khẩu dev cho ${acc.email} (${acc.role}): ${rawPass}`)
+          }
         }
         insertUser.run(acc.id, acc.name, acc.email, bcrypt.hashSync(rawPass, 10), acc.phone, acc.address, acc.city, acc.role, acc.tier, acc.spent, acc.joined)
       }
@@ -538,7 +563,7 @@ function syncSeedPasswordsFromEnv() {
       // Rotate previously hardcoded seed password on existing databases
       const randomPass = crypto.randomBytes(9).toString('base64url')
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(randomPass, 10), item.id)
-      if (!isProd) {
+      if (!isProd && process.env.NOIRE_SILENT_LOGS !== '1') {
         console.info(`[NOIRÉ Security] Đã xoay vòng mật khẩu mẫu cũ cho ${item.email} (${item.role}). Mật khẩu tạm: ${randomPass} (hoặc đặt ${item.envKey} trong .env)`)
       }
     }
@@ -675,6 +700,177 @@ function syncV7CleanMediaAndHover() {
 
 syncV7CleanMediaAndHover()
 
+export function getQrExpiryMinutes() {
+  const parsed = Number(process.env.QR_EXPIRY_MINUTES)
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 15
+}
+
+export function syncProductTotalStock(productId) {
+  const row = db
+    .prepare('SELECT COALESCE(SUM(stock), 0) AS total FROM product_variant_stocks WHERE product_id = ?')
+    .get(productId)
+  const total = Math.max(0, Number(row?.total || 0))
+  db.prepare('UPDATE products SET stock = ? WHERE id = ?').run(total, productId)
+  return total
+}
+
+export function getVariantStock(productId, colorName, size) {
+  const row = db
+    .prepare('SELECT stock FROM product_variant_stocks WHERE product_id = ? AND color_name = ? AND size = ?')
+    .get(productId, colorName, size)
+  return row ? Math.max(0, Number(row.stock || 0)) : 0
+}
+
+function prioritizeSizesMiddleOut(sizes) {
+  const list = Array.isArray(sizes) ? sizes.filter(Boolean) : []
+  const ordered = []
+  let left = Math.floor((list.length - 1) / 2)
+  let right = left + 1
+  while (left >= 0 || right < list.length) {
+    if (left >= 0) ordered.push(list[left--])
+    if (right < list.length) ordered.push(list[right++])
+  }
+  return ordered
+}
+
+export function distributeTotalStockToVariants(productId, colorNames, sizes, totalStock) {
+  const safeColors = Array.from(new Set((colorNames || []).map((c) => String(c || '').trim()).filter(Boolean)))
+  const safeSizes = Array.from(new Set((sizes || []).map((s) => String(s || '').trim()).filter(Boolean)))
+  const safeTotal = Math.max(0, Math.trunc(Number(totalStock) || 0))
+  if (safeColors.length === 0 || safeSizes.length === 0) return
+
+  const orderedSizes = prioritizeSizesMiddleOut(safeSizes)
+  const cells = []
+  for (const sz of orderedSizes) {
+    for (const colorName of safeColors) {
+      cells.push({ colorName, size: sz })
+    }
+  }
+  const base = Math.floor(safeTotal / cells.length)
+  const rem = safeTotal % cells.length
+
+  const upsert = db.prepare(`
+    INSERT INTO product_variant_stocks (product_id, color_name, size, stock)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(product_id, color_name, size) DO UPDATE SET stock = excluded.stock
+  `)
+  cells.forEach((cell, idx) => {
+    upsert.run(productId, cell.colorName, cell.size, base + (idx < rem ? 1 : 0))
+  })
+  syncProductTotalStock(productId)
+}
+
+export function replaceProductVariantStocks(productId, colors, sizes, fallbackTotalStock, isNewProduct = false) {
+  const safeSizes = Array.from(new Set((sizes || []).map((s) => String(s || '').trim()).filter(Boolean)))
+  const colorList = (colors || []).map((c) => ({
+    name: String(c.name || 'Mặc định').trim(),
+    sizeStocks: c.sizeStocks && typeof c.sizeStocks === 'object' ? c.sizeStocks : null,
+  }))
+  const colorNames = colorList.map((c) => c.name)
+
+  const existingRows = db
+    .prepare('SELECT color_name, size, stock FROM product_variant_stocks WHERE product_id = ?')
+    .all(productId)
+  const existingMap = new Map(existingRows.map((r) => [`${r.color_name}__${r.size}`, Math.max(0, Number(r.stock || 0))]))
+  const existingTotal = existingRows.reduce((s, r) => s + Math.max(0, Number(r.stock || 0)), 0)
+
+  const hasExplicitVariantStocks = colorList.some((c) => c.sizeStocks && Object.keys(c.sizeStocks).length > 0)
+
+  db.prepare('DELETE FROM product_variant_stocks WHERE product_id = ?').run(productId)
+
+  if (hasExplicitVariantStocks) {
+    const ins = db.prepare(`
+      INSERT INTO product_variant_stocks (product_id, color_name, size, stock)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(product_id, color_name, size) DO UPDATE SET stock = excluded.stock
+    `)
+    for (const c of colorList) {
+      for (const sz of safeSizes) {
+        let qty = 0
+        if (c.sizeStocks && sz in c.sizeStocks && c.sizeStocks[sz] !== '' && c.sizeStocks[sz] !== null && c.sizeStocks[sz] !== undefined) {
+          qty = Math.max(0, Math.trunc(Number(c.sizeStocks[sz]) || 0))
+        } else if (existingMap.has(`${c.name}__${sz}`)) {
+          qty = existingMap.get(`${c.name}__${sz}`)
+        }
+        ins.run(productId, c.name, sz, qty)
+      }
+    }
+    syncProductTotalStock(productId)
+    return
+  }
+
+  // If no explicit per-variant map was sent:
+  // - On new product or when caller explicitly changed total stock, distribute evenly
+  // - Otherwise preserve existing per-variant stocks for matching (color, size) cells
+  const requestedTotal = Math.max(0, Math.trunc(Number(fallbackTotalStock) || 0))
+  if (isNewProduct || existingRows.length === 0 || requestedTotal !== existingTotal) {
+    distributeTotalStockToVariants(productId, colorNames, safeSizes, requestedTotal)
+    return
+  }
+
+  const ins = db.prepare(`
+    INSERT INTO product_variant_stocks (product_id, color_name, size, stock)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(product_id, color_name, size) DO UPDATE SET stock = excluded.stock
+  `)
+  for (const colorName of colorNames) {
+    for (const sz of safeSizes) {
+      const qty = existingMap.get(`${colorName}__${sz}`) ?? 0
+      ins.run(productId, colorName, sz, qty)
+    }
+  }
+  syncProductTotalStock(productId)
+}
+
+export function recalculateUserTotalSpent(userId) {
+  if (!userId) return 0
+  const row = db
+    .prepare("SELECT COALESCE(SUM(total), 0) AS total FROM orders WHERE user_id = ? AND status = 'Delivered'")
+    .get(userId)
+  const total = Math.max(0, Number(row?.total || 0))
+  db.prepare('UPDATE users SET total_spent = ? WHERE id = ?').run(total, userId)
+  return total
+}
+
+function syncV8VariantStocksAndTotalSpent() {
+  const migrated = db.prepare("SELECT 1 FROM meta_migrations WHERE key = 'core_v8_variant_stock_and_delivered_spent'").get()
+  if (migrated) return
+
+  db.exec('BEGIN')
+  try {
+    const allProds = db.prepare('SELECT id, sizes_json, stock FROM products').all()
+    for (const p of allProds) {
+      const varRows = db
+        .prepare('SELECT color_name FROM product_variants WHERE product_id = ? ORDER BY sort_order ASC')
+        .all(p.id)
+      let sizes = []
+      try { sizes = JSON.parse(p.sizes_json || '[]') } catch { sizes = [] }
+      const colorNames = varRows.map((v) => v.color_name)
+      if (colorNames.length > 0 && sizes.length > 0) {
+        distributeTotalStockToVariants(p.id, colorNames, sizes, p.stock)
+      }
+    }
+
+    // Recalculate total_spent strictly from Delivered orders only
+    db.exec(`
+      UPDATE users
+      SET total_spent = COALESCE((
+        SELECT SUM(total) FROM orders WHERE user_id = users.id AND status = 'Delivered'
+      ), 0)
+    `)
+
+    db.prepare("INSERT INTO meta_migrations (key, applied_at) VALUES ('core_v8_variant_stock_and_delivered_spent', ?)").run(
+      new Date().toISOString(),
+    )
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+syncV8VariantStocksAndTotalSpent()
+
 function buildSandboxQrSvg(orderCode, amount) {
   // Deterministic visual QR matrix SVG clearly labeled SANDBOX DEMO so no real money is ever sent to a stranger
   const seed = `${orderCode}:${amount}`
@@ -733,24 +929,37 @@ export function buildVietQr(orderCode, amount, createdAtIso) {
     ? buildSandboxQrSvg(orderCode, Math.round(amount))
     : `https://img.vietqr.io/image/${bankCode}-${accountNo}-compact2.png?amount=${Math.round(amount)}&addInfo=${encodeURIComponent(transferMemo)}&accountName=${encodeURIComponent(accountName)}`
   const baseMs = createdAtIso ? new Date(createdAtIso).getTime() : Date.now()
-  const expiresAt = new Date(baseMs + 15 * 60 * 1000).toISOString()
+  const expiresAt = new Date(baseMs + getQrExpiryMinutes() * 60 * 1000).toISOString()
   return { bankCode, bankName, accountNo, accountName, amount: Math.round(amount), transferMemo, qrUrl, expiresAt, isSandbox }
 }
 
 export function hydrateProduct(row) {
   if (!row) return null
   const cat = db.prepare('SELECT name FROM categories WHERE slug = ?').get(row.category)
+  const sizes = JSON.parse(row.sizes_json)
+  const stockRows = db
+    .prepare('SELECT color_name, size, stock FROM product_variant_stocks WHERE product_id = ?')
+    .all(row.id)
+  const stockMap = new Map(stockRows.map((s) => [`${s.color_name}__${s.size}`, Math.max(0, Number(s.stock || 0))]))
+
   const variants = db
     .prepare('SELECT * FROM product_variants WHERE product_id = ? ORDER BY sort_order ASC')
     .all(row.id)
-    .map((v) => ({
-      id: v.id,
-      name: v.color_name,
-      hex: v.color_hex,
-      image: v.image_url,
-      hoverImage: v.hover_image_url,
-      gallery: JSON.parse(v.gallery_json),
-    }))
+    .map((v) => {
+      const sizeStocks = {}
+      for (const sz of sizes) {
+        sizeStocks[sz] = stockMap.get(`${v.color_name}__${sz}`) ?? 0
+      }
+      return {
+        id: v.id,
+        name: v.color_name,
+        hex: v.color_hex,
+        image: v.image_url,
+        hoverImage: v.hover_image_url,
+        gallery: JSON.parse(v.gallery_json),
+        sizeStocks,
+      }
+    })
 
   const images = Array.from(new Set(variants.flatMap((v) => v.gallery).filter(Boolean)))
 
@@ -766,7 +975,7 @@ export function hydrateProduct(row) {
     compareAtPrice: row.compare_at_price ?? undefined,
     images,
     colors: variants,
-    sizes: JSON.parse(row.sizes_json),
+    sizes,
     material: row.material,
     origin: row.origin,
     care: row.care,

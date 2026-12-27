@@ -4,6 +4,7 @@ import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { formatVnd } from '../api'
 import { useStore } from '../context/StoreContext'
+import { getProductVariantStock } from '../utils/inventory'
 import { useFocusTrap } from '../utils/useFocusTrap'
 import { MediaPlaceholder } from './MediaBox'
 
@@ -89,10 +90,8 @@ export function CartDrawer() {
                 </div>
               ) : (
                 resolvedRows.map(({ item, prod }) => {
-                  const totalForProd = cart
-                    .filter((i) => i.productId === item.productId)
-                    .reduce((s, i) => s + i.quantity, 0)
-                  const atMax = totalForProd >= prod.stock
+                  const variantStock = getProductVariantStock(prod, item.color, item.size)
+                  const atMax = item.quantity >= variantStock
                   return (
                     <div className="cart-row" key={item.key}>
                       {item.image || prod.images[0] ? (
@@ -133,7 +132,7 @@ export function CartDrawer() {
                               disabled={atMax}
                               onClick={() => updateCartQty(item.key, item.quantity + 1)}
                               aria-label="Tăng số lượng"
-                              title={atMax ? `Kho chỉ còn tổng ${prod.stock} sản phẩm` : undefined}
+                              title={atMax ? `Kho chỉ còn ${variantStock} sản phẩm (${item.color} · cỡ ${item.size})` : undefined}
                             >
                               <Plus size={12} />
                             </button>

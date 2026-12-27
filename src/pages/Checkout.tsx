@@ -67,7 +67,7 @@ function remainingSeconds(expiresAt?: string): number {
 export function Checkout() {
   const {
     cart, products, loadingProducts, cartSubtotal, currentUser,
-    validateDiscount, placeOrder, verifyOrderPayment, cancelPendingOrder, restoreItemsToCart, notify,
+    validateDiscount, placeOrder, verifyOrderPayment, cancelPendingOrder, restoreItemsToCart, reloadCatalog, reloadMyOrders, notify,
   } = useStore()
   const [params, setParams] = useSearchParams()
   const initialPromo = params.get('promo') ?? ''
@@ -171,8 +171,15 @@ export function Checkout() {
       if (saved.token) headers['X-Payment-Token'] = saved.token
       apiRequest<Order>(`/api/orders/${encodeURIComponent(saved.orderId)}`, { headers })
         .then((ord) => {
-          if (ord.paymentStatus === 'Paid' || ord.status === 'Cancelled') {
+          if (ord.paymentStatus === 'Paid') {
             sessionStorage.removeItem(PENDING_QR_KEY)
+            return
+          }
+          if (ord.status === 'Cancelled') {
+            sessionStorage.removeItem(PENDING_QR_KEY)
+            setActiveOrder(ord)
+            void Promise.all([reloadCatalog(), reloadMyOrders()])
+            notify(`Đơn ${ord.code} đã quá hạn QR và tự động huỷ — hàng đã được hoàn kho.`, 'error')
             return
           }
           setActiveOrder(ord)
@@ -217,14 +224,33 @@ export function Checkout() {
     return () => { active = false }
   }, [appliedPromo, cartSubtotal, validateDiscount])
 
-  // Keep QR countdown synced with server expiresAt every second
+  // Keep QR countdown synced with server expiresAt every second; auto-sync server cancellation once expired
   useEffect(() => {
-    if (!activeOrder || activeOrder.paymentMethod !== 'BankTransfer' || activeOrder.paymentStatus === 'Paid' || !activeOrder.vietQr) return
-    const syncRemaining = () => setSecondsLeft(remainingSeconds(activeOrder.vietQr?.expiresAt))
+    if (!activeOrder || activeOrder.paymentMethod !== 'BankTransfer' || activeOrder.paymentStatus === 'Paid' || activeOrder.status === 'Cancelled' || !activeOrder.vietQr) return
+    let syncedExpiry = false
+    const syncRemaining = () => {
+      const rem = remainingSeconds(activeOrder.vietQr?.expiresAt)
+      setSecondsLeft(rem)
+      if (rem <= 0 && !syncedExpiry) {
+        syncedExpiry = true
+        const headers: Record<string, string> = {}
+        if (paymentToken) headers['X-Payment-Token'] = paymentToken
+        apiRequest<Order>(`/api/orders/${encodeURIComponent(activeOrder.id)}`, { headers })
+          .then((ord) => {
+            if (ord.status === 'Cancelled') {
+              sessionStorage.removeItem(PENDING_QR_KEY)
+              setActiveOrder(ord)
+              void Promise.all([reloadCatalog(), reloadMyOrders()])
+              notify(`Phiên QR đơn ${ord.code} đã hết hạn và tự động huỷ — sản phẩm đã hoàn lại kho.`, 'error')
+            }
+          })
+          .catch(() => { /* ignore transient refresh errors */ })
+      }
+    }
     syncRemaining()
     const id = window.setInterval(syncRemaining, 1000)
     return () => window.clearInterval(id)
-  }, [activeOrder])
+  }, [activeOrder, paymentToken, reloadCatalog, reloadMyOrders, notify])
 
   const shippingFee = cartSubtotal >= 2000000 || cartSubtotal === 0 ? 0 : 45000
   const grandTotal = Math.max(0, cartSubtotal - discountAmount + shippingFee)
@@ -539,6 +565,51 @@ export function Checkout() {
                   <ShieldCheck size={15} color="#785f36" /> Phiên thanh toán được giữ nguyên nếu bạn tải lại trang.
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Step 2A-Cancelled: Auto-expired QR or Cancelled Order Screen
+  if (activeOrder && activeOrder.status === 'Cancelled') {
+    const itemsToRestore = activeOrder.items.map((it) => ({
+      productId: it.productId,
+      size: it.size,
+      color: it.color,
+      image: it.image,
+      quantity: it.quantity,
+    }))
+    return (
+      <div className="page-offset" style={{ paddingBottom: 88 }}>
+        <div className="container" style={{ maxWidth: 640 }}>
+          <div className="panel-box" style={{ padding: '40px 28px', textAlign: 'center' }}>
+            <XCircle size={46} color="#991b1b" strokeWidth={1.5} style={{ margin: '0 auto 14px' }} />
+            <span className="eyebrow">Phiên thanh toán đã kết thúc</span>
+            <h1 className="serif" style={{ fontSize: 32, margin: '8px 0 10px' }}>Đơn {activeOrder.code} đã tự động huỷ</h1>
+            <p className="muted" style={{ margin: '0 auto 24px', maxWidth: 480, lineHeight: 1.7 }}>
+              {activeOrder.paymentMethod === 'BankTransfer'
+                ? 'Phiên thanh toán QR đã quá thời hạn 15 phút chưa hoàn tất nên hệ thống đã tự động huỷ đơn và hoàn lại toàn bộ sản phẩm vào kho.'
+                : 'Đơn hàng này đã được huỷ và hoàn lại toàn bộ tồn kho.'}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-lux"
+                onClick={() => {
+                  if (itemsToRestore.length > 0) restoreItemsToCart(itemsToRestore)
+                  setActiveOrder(null)
+                  setPaymentToken(undefined)
+                  const next = new URLSearchParams(params)
+                  next.delete('resumeOrder')
+                  setParams(next, { replace: true })
+                  notify('Đã khôi phục sản phẩm vào giỏ hàng để bạn đặt lại.', 'gold')
+                }}
+              >
+                Khôi phục giỏ hàng &amp; đặt lại
+              </button>
+              <Link to="/shop" className="btn-lux outline">Quay lại cửa hàng</Link>
             </div>
           </div>
         </div>
