@@ -22,6 +22,8 @@ import { ProductCard } from '../components/ProductCard'
 import { useStore } from '../context/StoreContext'
 import type { CategorySlug, Product } from '../types'
 import { getProductVariantStock, pickFirstInStockSize } from '../utils/inventory'
+import { computeSmartSize, loadBodyMeasurements, saveBodyMeasurements } from '../utils/sizing'
+import type { FitPreference } from '../utils/sizing'
 
 const HERO_EDITORIAL_IMG =
   'https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/7dc8b8f3-4ccb-4599-8ce4-7f7c7881bad9.webp'
@@ -225,14 +227,6 @@ function normVi(s: string): string {
   return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
 }
 
-function computeSmartSize(height: number, weight: number, fit: 'slim' | 'regular' | 'relaxed') {
-  const score = (height - 165) * 0.45 + (weight - 58) * 0.85 + (fit === 'relaxed' ? 6 : fit === 'slim' ? -4 : 0)
-  if (score < 11) return { size: 'S', pant: '29', eu: '46', note: 'Phom gọn gàng, ôm vai vừa vặn cho dáng người thanh mảnh.' }
-  if (score < 23) return { size: 'M', pant: '30–31', eu: '48', note: 'Tỷ lệ cân đối tiêu chuẩn, dễ phối sơ mi hoặc len cổ lọ.' }
-  if (score < 35) return { size: 'L', pant: '32', eu: '50', note: 'Bờ vai đứng phom nam tính, thoải mái khi di chuyển cả ngày.' }
-  return { size: 'XL', pant: '34', eu: '52', note: 'Không gian ngực và vai rộng rãi, giữ trọn nét lịch lãm.' }
-}
-
 function isBoutiqueOpenNow(): boolean {
   const now = new Date()
   const mins = now.getHours() * 60 + now.getMinutes()
@@ -322,9 +316,20 @@ export function Home() {
   const [lookSizes, setLookSizes] = useState<Record<string, string>>({})
   const [activePaletteId, setActivePaletteId] = useState<(typeof PALETTE_MOODS)[number]['id']>('den')
 
-  const [height, setHeight] = useState(175)
-  const [weight, setWeight] = useState(70)
-  const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'relaxed'>('regular')
+  const initialBody = useMemo(() => loadBodyMeasurements(), [])
+  const [height, setHeight] = useState(initialBody.height)
+  const [weight, setWeight] = useState(initialBody.weight)
+  const [fitPref, setFitPref] = useState<FitPreference>(initialBody.fitPref)
+
+  function updateBodyFit(next: { height?: number; weight?: number; fitPref?: FitPreference }) {
+    const h = next.height ?? height
+    const w = next.weight ?? weight
+    const f = next.fitPref ?? fitPref
+    setHeight(h)
+    setWeight(w)
+    setFitPref(f)
+    saveBodyMeasurements({ height: h, weight: w, fitPref: f })
+  }
 
   const isOpenNow = useMemo(() => isBoutiqueOpenNow(), [])
 
@@ -1220,7 +1225,7 @@ export function Home() {
                     min={160}
                     max={192}
                     value={height}
-                    onChange={(e) => setHeight(Number(e.target.value))}
+                    onChange={(e) => updateBodyFit({ height: Number(e.target.value) })}
                     className="fit-range"
                   />
                 </div>
@@ -1236,7 +1241,7 @@ export function Home() {
                     min={52}
                     max={96}
                     value={weight}
-                    onChange={(e) => setWeight(Number(e.target.value))}
+                    onChange={(e) => updateBodyFit({ weight: Number(e.target.value) })}
                     className="fit-range"
                   />
                 </div>
@@ -1257,7 +1262,7 @@ export function Home() {
                         key={key}
                         type="button"
                         className={`fit-pill${fitPref === key ? ' active' : ''}`}
-                        onClick={() => setFitPref(key)}
+                        onClick={() => updateBodyFit({ fitPref: key })}
                       >
                         {label}
                       </button>

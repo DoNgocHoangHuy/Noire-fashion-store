@@ -6,6 +6,7 @@ import { apiRequest, formatVnd } from '../api'
 import { MediaPlaceholder } from '../components/MediaBox'
 import { ProductCard } from '../components/ProductCard'
 import { ProductReviews } from '../components/ProductReviews'
+import { ProductSizeAdvisor } from '../components/ProductSizeAdvisor'
 import { useStore } from '../context/StoreContext'
 import type { Product } from '../types'
 import { getColorTotalStock, getProductVariantStock, pickFirstInStockSize } from '../utils/inventory'
@@ -342,6 +343,12 @@ export function ProductDetail() {
                   )
                 })}
               </div>
+              <ProductSizeAdvisor
+                product={product}
+                activeColorName={activeColorName}
+                selectedSize={selectedSize}
+                onSelectSize={handleSelectSize}
+              />
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
